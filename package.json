@@ -40,9 +40,6 @@
     "check:site-live": "node scripts/check-site-live.mjs",
     "report:analytics": "node scripts/analytics-report.mjs"
   },
-  "overrides": {
-    "glob": "^14.0.6"
-  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/js-yaml": "^4.0.9",
@@ -54,7 +51,7 @@
     "globals": "^17.13.0",
     "happy-dom": "^21.0.4",
     "js-yaml": "^5.4.2",
-    "style-dictionary": "^5.5.5",
+    "style-dictionary": "^5.8.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
     "vitest": "^5.0.3"
