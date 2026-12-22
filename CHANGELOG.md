@@ -169,6 +169,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A large collection makes a few Foundation docs, not one per group or per
+  variable.** A collection or style set past 150 rows split into one doc per
+  top-level group, and a name with no slash counted as a group of its own.
+  Ant Design's flat `static` collection (179 variables) made 179 one-row
+  docs, and its `components` collection (645 variables in 57 folders) made
+  57. Names with no slash now share one root group, and a split packs whole
+  groups, in order, into docs of at most 150 rows; a group larger than that
+  gets a doc of its own and is never cut. Groups stay headed blocks inside
+  the doc. A packed doc is titled by its first and last group ("components ·
+  Button to Pagination") and footed with the part number and every group it
+  covers; the part number shows only while the live packing still matches
+  the doc's groups, so it is never stale. Collections under 150 rows render
+  and hash as before. A doc made by the old one-per-group split keeps
+  resolving, hashing and updating as it did; Create makes the packed docs
+  beside it, so delete the old ones. An old one-variable doc from a flat
+  collection shows as Source missing, and Update says to create the
+  collection's docs again and delete it, instead of claiming nothing has
+  that name. On regenerate, a whole-source doc, a legacy group doc and a
+  packed doc never match each other's Section.
 - **Docs land beside their component and never on top of anything.** A
   component inside a Section got its doc at the component's position within
   that Section, read as a page position, so the doc landed far from the
