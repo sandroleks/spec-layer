@@ -85,22 +85,21 @@ Dependabot moves both. Release and deploy jobs never use the dependency cache.
 
 ## Dependency overrides
 
-`package.json` carries an `overrides` block for transitive packages that
-`npm audit` flagged before their parents caught up. `package.json` cannot hold
-comments, so the provenance lives here. Each entry names the parent whose own
-range still asks for the vulnerable version; when `npm explain <package>` no
-longer prints an `overridden … (was …)` line for it, the parent has caught up
-and the entry should be deleted in the next dependency pull request. Recorded
-2026-10-02:
+`package.json` carries no `overrides` block today. When `npm audit` flags a
+transitive package before its parent catches up, add an override and record it
+here, since `package.json` cannot hold comments: the override, the parent whose
+own range still asks for the vulnerable version, and when to drop it. Once
+`npm explain <package>` no longer prints an `overridden … (was …)` line for it,
+or a parent release asks for a fixed version, delete the entry in the next
+dependency pull request.
 
-| Override | Parent that asks for less | Drop when |
-|---|---|---|
-| `minimatch` `^10.2.6` | `eslint@10.11.0` asks for `^10.2.5`, `@eslint/config-array@0.23.5` for `^10.2.4`, `@typescript-eslint/typescript-estree@8.71.0` and `glob@13.0.6` for `^10.2.2` | every parent asks for `^10.2.6` or later |
-| `brace-expansion` `^5.0.9` | `minimatch@10.2.6` asks for `^5.0.8` | minimatch asks for `^5.0.9` or later |
-
-`sharp`, `undici` and `nanoid` were dropped on 2026-10-02: `miniflare` now
-asks for `sharp@0.35.4` and `undici@7.29.1` itself, and `npm explain nanoid`
-showed no override in effect. `npm audit` stays clean without them.
+`glob` was dropped on 2026-12-22: `style-dictionary@5.8.1` asks for
+`@bundled-es-modules/glob@^15.0.5`, which asks for glob 15, past
+GHSA-3g3m-2fjr-6pw4. `minimatch` and `brace-expansion` were dropped on
+2026-11-22: `eslint@10.15.0` and `typescript-eslint@8.73.0` ask for minimatch
+11, past GHSA-g3hv-75wg-m249, and minimatch 11 asks for a newer brace-expansion
+than the old override did. `sharp`, `undici` and `nanoid` were dropped on
+2026-10-02 once `miniflare` caught up. `npm audit` stays clean without them.
 
 ## Reporting security issues
 
