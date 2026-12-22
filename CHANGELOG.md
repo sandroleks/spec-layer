@@ -184,9 +184,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and hash as before. A doc made by the old one-per-group split keeps
   resolving, hashing and updating as it did; Create makes the packed docs
   beside it, so delete the old ones. An old one-variable doc from a flat
-  collection shows as Source missing, and Update says to create the
-  collection's docs again and delete it, instead of claiming nothing has
-  that name. On regenerate, a whole-source doc, a legacy group doc and a
+  collection shows as Source missing, which offers no Update: create the
+  collection's docs again and delete it. On regenerate, a whole-source doc, a legacy group doc and a
   packed doc never match each other's Section.
 - **Docs land beside their component and never on top of anything.** A
   component inside a Section got its doc at the component's position within

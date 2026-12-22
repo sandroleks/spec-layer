@@ -74,7 +74,7 @@ proxy's emergency path is in `packages/proxy/README.md`.
 | Job | Where | Gate |
 |---|---|---|
 | `verify` | `ci.yml` | Required on `main`. `check:ci`, plus a secret scan of every commit in a pull request |
-| `cli-portability` | `ci.yml` | CLI bundle and tests on Linux, Windows and macOS under Node 22 and 24 |
+| `cli-portability` | `ci.yml` | CLI bundle and tests on Linux, Windows and macOS under Node 22 and 24. Linux and Windows are required on `main`; macOS is advisory, so confirm it passed before a CLI release |
 | `dependency-review` | `ci.yml` | New dependencies: high-severity advisories and the licence allow-list |
 | `workflow-lint` | `ci.yml` | actionlint and zizmor over `.github/` |
 | CodeQL, Scorecard | `codeql.yml`, `scorecard.yml` | Advisory, reported to the Security tab |

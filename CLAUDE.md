@@ -64,12 +64,14 @@ npm run check:site-live              # live spec-layer.com schemas against the c
 CLI bundle smoke test, sandbox scan, proxy deploy dry run.
 
 CI (`.github/workflows/ci.yml`) runs `npm run check:ci`, which adds coverage
-thresholds and a full dependency audit. Its job id is `verify`, which is the
-required status check on `main`; do not rename it.
-The same workflow runs `cli-portability` (Windows, macOS, Node 24),
-`dependency-review` and `workflow-lint` (actionlint, zizmor); CodeQL,
-Scorecard and the weekly live-schema check are deliberately advisory, not
-merge gates. Releases and proxy deploys run only from their workflows
+thresholds and a full dependency audit. Its job id is `verify`, a required
+status check on `main`; do not rename it. The same workflow runs
+`dependency-review`, `workflow-lint` (actionlint, zizmor) and
+`cli-portability` (Linux, Windows and macOS on Node 22 and 24). Those are
+required too, except the two macOS `cli-portability` checks: advisory since
+2026-12-22, because GitHub cancels them when it has no macOS runner free.
+Confirm a macOS pass by hand before a CLI release. CodeQL, Scorecard and the
+weekly live-schema check are deliberately advisory, not merge gates. Releases and proxy deploys run only from their workflows
 (`release-cli.yml`, `release-plugin.yml`, `deploy-proxy.yml`); see "How
 releases happen" in `CONTRIBUTING.md`. Every action is pinned to a commit
 SHA. Never verify CI or a gate through a pipe that swallows the exit
@@ -210,29 +212,25 @@ event or vocabulary value is added there first, with its column meanings,
 and the proxy drops anything outside it. `track` never throws, nothing on a
 build path awaits a send, and an unstamped build sends nothing.
 
-## Where things stand (2026-10-14)
+## Where things stand (2026-12-22)
 
-On `main` at `3a863ef` (#122): CI `verify` passes and `npm audit` reports
+On `main` at `f14a0bc` (#148): the full gate passes and `npm audit` reports
 no vulnerabilities. Suite size lives in the test output, not here.
 
-Released: plugin 6.0.0 (tag `v6.0.0` and GitHub Release Latest, 2026-09-24,
-`EXTRACTOR_VERSION` `'3'`), cut by hand, and `spec-layer@0.13.0` as npm
-`latest` (2026-10-12) through `release-cli.yml`, with provenance. Whether
-the Figma Community listing serves 6.0.0 cannot be verified from this
-repository.
+Released: plugin 7.0.0 (tag `v7.0.0` on b57901f, GitHub Release published
+2026-10-14, `EXTRACTOR_VERSION` `'4'`), the first cut by
+`release-plugin.yml`, and `spec-layer@0.13.0` as npm `latest` (2026-10-12)
+through `release-cli.yml`, with provenance. No manual Figma pass is recorded
+for 7.0.0, and whether the Figma Community listing serves it cannot be
+verified from this repository.
 
-Cut, not yet tagged: `CHANGELOG.md` `[7.0.0]` (#90 to #122, `EXTRACTOR_VERSION`
-`'4'`). Pushing `v7.0.0` on its squash commit runs `release-plugin.yml` for
-the first time; that workflow has never run, and a `workflow_dispatch` run
-of it is a dry run that builds the zip and creates no release. Everything
-7.0.0 needs is in place: the proxy on production is `main` (#122, approved
-2026-10-12) and CLI 0.13.0 is `latest`. The listing is updated by hand
-after the manual pass. Proxy changes deploy from `main` through
-`deploy-proxy.yml`.
+Merged, not in a plugin release: everything under `CHANGELOG.md`
+`[Unreleased]` (#126 to #144). The proxy side of it is live: production runs
+`f14a0bc`, deployed 2026-12-22 through `deploy-proxy.yml`.
 
 The schemas on `main` are `foundation-5.2.0.json` and
 `component-5.4.0.json`, and spec-layer.com serves both:
-`npm run check:site-live` passed on 2026-10-14. The site treats a published
+`npm run check:site-live` passed on 2026-12-22. The site treats a published
 schema version as immutable: a contract change after the site has archived a
 version takes a new version, even when no release has written the old one.
 
@@ -251,13 +249,15 @@ Open, in rough priority order:
    placeholders, selection cache, support email), the Annotate in Dev
    Mode section (#108, #116), the motion rows (#106) and the Figma slots
    rows (Create 12 and 13, Library 28) are unrun too, and 7.0.0 is the
-   first build that carries them.
+   first build that carries them. So are the rows for work merged since:
+   To do (#131), Doc placement (#136), Usage data (Settings 15, #137) and
+   packed Foundation docs (Generate Foundation docs 9 to 11, #144).
 2. **Component Frame Quality Round 1**, planned; the plan and design are in
    the private repository. #66 (97bfed1, 2026-09-18) landed four of its items
    with `EXTRACTOR_VERSION` `'3'`: `hash.ts` sorts by code unit, the radius
    gap check honours every per-corner binding, the Properties table replaces
    the Configuration section, and the Anatomy legend is trimmed. Only the
-   single-wrapper anatomy descent remains, and it takes `'4'` if it changes
+   single-wrapper anatomy descent remains, and it takes `'5'` if it changes
    extraction output.
 3. **Patterns and nested components**, design only, in the private repository.
 4. **Real design-system grading** for v5 criteria 3, 10, and 11. The synthetic
