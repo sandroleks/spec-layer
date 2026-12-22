@@ -1,3 +1,4 @@
+import { noDoc } from './noDoc';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   proseNeedsRegen,
@@ -278,7 +279,7 @@ describe('resultOutcome', () => {
         clear: vi.fn(), error: vi.fn(), info: vi.fn(),
         setBusy: vi.fn(), startProgress: vi.fn(), stopProgress: vi.fn(),
       };
-      await createDocFrame(state, { sections: new Set(['properties']), variantIds: new Set() }, presenter);
+      await createDocFrame(state, { sections: new Set(['properties']), variantIds: new Set() }, presenter, noDoc);
       const msg = sent.find((m) => (m as { type: string }).type === 'renderDocFrame') as { model: DocFrameModel };
       expect(msg).toBeDefined();
       expect(msg.model.componentName).toBe('Button');

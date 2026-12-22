@@ -9,7 +9,7 @@
  * ECMAScript built-ins: no Figma globals. Tests pass plain objects.
  */
 import {
-  hasProseContent, normalizeKey, normalizeAuthored, PROSE_V2_KEYS,
+  contentHash, hasProseContent, normalizeKey, normalizeAuthored, parseKeyboardBullet, upgradeProseV1, PROSE_V2_KEYS,
   type ProseV2, type ProseV2Key, type GuidelinePair, type GuidelineCard,
 } from '@spec-layer/extractor';
 import { PILL_KEY } from './publishPill';
@@ -118,14 +118,14 @@ function allTexts(node: ProseNodeLike, out: ProseNodeLike[] = []): ProseNodeLike
 
 /** One markdown line per child of a prose block container. `typed` is called
  *  when a line came from a placeholder someone typed over. */
-function readLines(container: ProseNodeLike, typed: () => void = () => {}): string[] {
+function readLines(container: ProseNodeLike, typed: () => void = () => {}, bullet = ''): string[] {
   const lines: string[] = [];
   for (const child of container.children ?? []) {
     const kind = child.getPluginData(LINE_KEY);
     const texts = allTexts(child);
     if (texts.length === 0) continue;
     if (kind === 'heading') { lines.push(`### ${texts[0].characters ?? ''}`); continue; }
-    if (kind === 'bullet') { lines.push(textToMarkdown(texts[texts.length - 1])); continue; }
+    if (kind === 'bullet') { lines.push(bullet + textToMarkdown(texts[texts.length - 1])); continue; }
     const md = textToMarkdown(texts[0]);
     if (isUnfilledPlaceholder(texts[0])) continue;
     if (kind === 'placeholder' && md.trim() === PLACEHOLDER_TEXT) continue;
@@ -171,6 +171,36 @@ function typedKeys(text: string): string[] {
 
 const LIST_SLOTS = new Set<ProseSlot>(['whenToUse', 'whenNotToUse', 'pointer', 'semantics', 'content']);
 
+/** The writing slots 5.x drew, before the v2 sections. 6.0.0 stopped reading
+ *  them, so an edit in one was lost on the first Update after it. */
+const V1_SLOTS: ReadonlySet<string> = new Set([
+  'accessibility', 'interactions', 'contentConsiderations', 'variantsSummary', 'dos', 'donts',
+]);
+
+/** What a 5.x doc's slots say, moved to the sections that replaced them by the
+ *  same rules as its stored prose. */
+function fromV1Slots(slots: ReadonlyMap<string, string[]>): CanvasProse {
+  const text = (slot: string): string => (slots.get(slot) ?? []).join('\n');
+  // The upgrade drops a keyboard line it cannot read as keys. "Space: toggles"
+  // only needs its colon gone; anything else is kept as a pointer line.
+  const keyboard: string[] = [];
+  const pointer: string[] = [];
+  let inKeyboard = false;
+  for (const line of slots.get('interactions') ?? []) {
+    if (line.startsWith('#')) inKeyboard = /keyboard/i.test(line);
+    else if (inKeyboard && parseKeyboardBullet(line)) keyboard.push(line);
+    else if (inKeyboard && parseKeyboardBullet(line.replace(':', ''))) keyboard.push(line.replace(':', ''));
+    else pointer.push(line);
+  }
+  const { v: _v, overview: _overview, ...rest } = upgradeProseV1({
+    definition: '', accessibility: text('accessibility'),
+    interactions: [...pointer, '### Keyboard', ...keyboard].join('\n'),
+    contentConsiderations: text('contentConsiderations'), variantsSummary: text('variantsSummary'),
+    dos: slots.get('dos') ?? [], donts: slots.get('donts') ?? [],
+  });
+  return rest;
+}
+
 /** Exactly what `anatomySection.ts` writes before the note. */
 const SHOWN_WHEN_LEAD = '  ·  Shown when ';
 const SHOWN_WHEN_TAIL = ' is true';
@@ -199,8 +229,12 @@ function stripSlotNote(role: string): string {
   return at >= 0 ? role.slice(0, at).trim() : role;
 }
 
-/** Walk a Section and collect what its editorial slots currently say. */
-export function readCanvasProse(root: ProseNodeLike): CanvasProse {
+/** What a Section's editorial slots currently say. */
+export const readCanvasProse = (root: ProseNodeLike): CanvasProse => readCanvas(root).prose;
+
+/** `readCanvasProse`, with the ids of text someone typed into a placeholder
+ *  that no section could take. */
+export function readCanvas(root: ProseNodeLike): { prose: CanvasProse; unread: string[] } {
   const lists = new Map<string, string[]>();
   const definitionLines: string[] = [];
   let lead: string | undefined;
@@ -214,6 +248,11 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
   // stably, not a map by index that would keep only the last.
   const pairs: { index: number; pair: GuidelinePair }[] = [];
   const authored = new Set<ProseV2Key>();
+  const v1 = new Map<string, string[]>();
+  const unread: string[] = [];
+  const cannotUse = (nodes: (ProseNodeLike | undefined)[]): void => {
+    for (const n of nodes) if (n?.id !== undefined && isStamped(n) && !isUnfilledPlaceholder(n) && n.characters?.trim()) unread.push(n.id);
+  };
 
   const push = <T>(list: T[] | undefined, item: T): T[] => { const l = list ?? []; l.push(item); return l; };
   const lastText = (node: ProseNodeLike): string => {
@@ -231,7 +270,7 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
     const texts = all.filter((t) => t.getPluginData(LINE_KEY) !== 'label');
     if (texts.length === all.length && texts.length && LABEL_TEXTS.has(texts[0].characters ?? '')) texts.shift();
     const rule = unlessGuidance(texts[0], plainText);
-    if (!rule) return null;
+    if (!rule) { cannotUse(texts); return null; }
     const reason = unlessGuidance(texts[1], (n) => textToMarkdown(n).trim());
     if (isStamped(texts[0]) || (reason && isStamped(texts[1]))) authored.add('guidelines');
     return { rule, reason };
@@ -273,7 +312,7 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
         if (chars === key || chars === shown || chars.startsWith(`${key}  ·  `) || chars.startsWith(`${shown}  ·  `)) role = undefined;
         else if (chars.startsWith(`${key}: `)) role = chars.slice(key.length + 2).trim();
         else if (chars.startsWith(`${shown}: `)) role = chars.slice(shown.length + 2).trim();
-        else { const i = chars.indexOf(': '); if (i >= 0) role = chars.slice(i + 2).trim(); }
+        else { const i = chars.indexOf(': '); role = (i >= 0 ? chars.slice(i + 2) : chars).trim(); }
         // A revealed part's "Shown when X is true" note is not editorial.
         if (role) role = stripSlotNote(stripShownWhenNote(role));
         if (role) parts.push({ name: key, role });
@@ -286,13 +325,16 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
         // are what was typed into its first cell, while that cell exists.
         const action = lastText(node);
         const texts = allTexts(node);
+        // Once its chips say something else, they are what a person typed.
+        const tagged = key.split(' + ').map((k) => k.trim()).filter(Boolean);
+        const chips = key ? texts.slice(0, -1).map((t) => plainText(t).trim()).filter(Boolean) : [];
         const keys = key
-          ? key.split(' + ').map((k) => k.trim()).filter(Boolean)
+          ? chips.length === 0 || chips.join() === tagged.join() ? tagged : typedKeys(chips.join())
           : texts.length >= 2 ? typedKeys(unlessGuidance(texts[0], plainText)) : [];
         if (keys.length && action) {
           keyboard = push(keyboard, { keys, action });
           if (isStamped(texts[0]) || isStamped(texts[texts.length - 1])) authored.add('keyboard');
-        }
+        } else cannotUse(texts);
         return;
       }
       case 'guidelinePair': {
@@ -309,12 +351,13 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
         return;
       }
       default:
+        if (V1_SLOTS.has(slotName)) v1.set(slotName, [...(v1.get(slotName) ?? []), ...(slotName === 'dos' || slotName === 'donts' ? readBullets(node) : readLines(node, undefined, slotName === 'variantsSummary' ? '- ' : ''))]);
         return;
     }
   };
   visit(root);
 
-  const out: CanvasProse = {};
+  const out: CanvasProse = v1.size > 0 ? fromV1Slots(v1) : {};
   // Only the half actually seen (see CanvasProse).
   if (lead !== undefined || definitionLines.length) {
     out.overview = {};
@@ -331,7 +374,7 @@ export function readCanvasProse(root: ProseNodeLike): CanvasProse {
   if (pairs.length) out.guidelines = [...pairs].sort((a, b) => a.index - b.index).map((p) => p.pair);
   const typed = PROSE_V2_KEYS.filter((k) => authored.has(k) && out[k as keyof CanvasProse] !== undefined);
   if (typed.length) out.authored = typed;
-  return out;
+  return { prose: out, unread };
 }
 
 /** Every ProseV2 field this module reads off the canvas. Referenced only in
@@ -369,6 +412,66 @@ export function mergeProse(stored: ProseV2 | null, canvas: CanvasProse): ProseV2
   const authored = PROSE_V2_KEYS.filter((k) => either.has(k) && hasProseContent({ v: 2, [k]: out[k] }));
   if (authored.length) out.authored = authored;
   return hasProseContent(out) ? out : null;
+}
+
+/** One hash per prose key a build drew, taken from the canvas it had just
+ *  drawn. Drawing is lossy (a lead splits, a rule loses its backticks), so only
+ *  this says later whether the words still read as they did. */
+export type DrawnProse = Partial<Record<ProseV2Key, string>>;
+
+const shows = (canvas: CanvasProse, key: ProseV2Key): boolean =>
+  canvas[key] !== undefined && hasProseContent({ v: 2, [key]: key === 'overview' ? { lede: '', body: [], ...canvas.overview } : canvas[key] });
+
+export function drawnProse(canvas: CanvasProse): DrawnProse {
+  const out: DrawnProse = {};
+  for (const key of PROSE_V2_KEYS) if (shows(canvas, key)) out[key] = contentHash(canvas[key]).slice(0, 16);
+  return out;
+}
+
+/**
+ * The keys of a doc's prose a person wrote or changed since it was drawn. A
+ * build that has fresh AI text may replace every other key.
+ *
+ * `drawn` is absent on a doc from before it was recorded. The words shown are
+ * then looked for in the `stored` prose, ignoring what drawing changes; with
+ * neither to go by, every key shown counts as a person's.
+ */
+export function personKeys(canvas: CanvasProse, drawn: DrawnProse | undefined, stored: ProseV2 | null): ProseV2Key[] {
+  const now = drawnProse(canvas);
+  return PROSE_V2_KEYS.filter((key) => {
+    if (now[key] === undefined) return false;
+    if (canvas.authored?.includes(key) || stored?.authored?.includes(key)) return true;
+    if (drawn) return now[key] !== drawn[key];
+    return !readsAsStored(key, canvas, stored);
+  });
+}
+
+/** Rows found by name; the canvas shows only the ones the component has. */
+const NAMED_ROWS: ReadonlySet<ProseV2Key> = new Set(['variantsGuide', 'anatomyParts', 'properties', 'states']);
+
+/** Whether a section still says what an older build stored for it, give or take
+ *  what drawing changes. */
+function readsAsStored(key: ProseV2Key, canvas: CanvasProse, stored: ProseV2 | null): boolean {
+  const now = plainWords(canvas[key]);
+  const was = plainWords(stored?.[key]);
+  if (NAMED_ROWS.has(key)) return now.every((words) => was.includes(words));
+  if (key !== 'overview') return [...now].sort().join('\n') === [...was].sort().join('\n');
+  // Drawing splits a lead after its first sentence, and may show only one half.
+  const halves = [stored?.overview, stored?.overview?.lede, stored?.overview?.body];
+  return halves.some((half) => plainWords(half).join(' ') === now.join(' '));
+}
+
+/** Every piece of text in a prose value as drawing leaves it: no emphasis or
+ *  code marks, one case, single spaces. Names are left out, since the canvas
+ *  shows a part's display name. */
+function plainWords(value: unknown): string[] {
+  if (typeof value === 'string') {
+    const words = value.replace(/[*`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return words ? [words] : [];
+  }
+  if (Array.isArray(value)) return value.flatMap(plainWords);
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([field, v]) => (field === 'name' ? [] : plainWords(v)));
 }
 
 /**

@@ -106,6 +106,8 @@ export const AI_CONSEQUENCE = {
   component: 'sections that needed AI were added as placeholders',
   // A rebuild keeps stored prose; "added" would say it went.
   rebuild: 'sections that needed AI were left as placeholders',
+  // Update docs on the Component screen: the doc's own text stays.
+  update: 'your docs kept the text they had',
   // A foundation frame renders either way; only descriptions are AI.
   foundation: 'the AI descriptions were left out',
   // To do's Draft with AI: drafts that landed stay; the rest stay blank, nothing is written.

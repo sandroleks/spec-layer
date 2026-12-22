@@ -144,7 +144,43 @@ requests carry token names and resolved values without an image.
     sync**. Record how long the component screen takes to read the set on
     a file with many pages when a preferred key is in none of them.
 
+14. **Your words survive Update docs.** Create docs with AI writing on.
+    Rewrite one AI line on the canvas, turn AI writing off, and press
+    **Update docs**: every writing section keeps its text. Turn AI writing on
+    and press it again, twice: your line is still there, and the sections you
+    did not touch have new text. Type over a placeholder and press **Update
+    docs**: the text stays. Then change a word in the Tokens table and press
+    it: a dialog says the edit will be replaced, and **Cancel** leaves the doc
+    as it was.
+15. **What you put in the Section survives.** In a doc's Section, place a
+    picture beside the frames and drag the source component into the empty
+    space. Press **Update docs**, then **Update** in the Library. Both are in
+    the new Section, in the same place, and an instance of the component
+    elsewhere still points at it. The Library row does not read **Edited**.
+    One Undo brings the old doc and the items back together. Repeat on a
+    Foundation doc.
+16. **Dropped on a frame.** Drop a picture, a text note and the source
+    component onto a generated frame, so Figma puts them inside it, and draw
+    an arrow over it with **Ignore auto layout** on. Update the doc. No dialog
+    appears; the arrow is over the same spot, and the rest are below the
+    frames. Add a bullet to a writing section by duplicating one: it stays in
+    the section and nothing appears below.
+17. **A doc from an earlier version.** Repeat row 15 on a doc built by 7.0.0:
+    no old generated frame is left behind, with one of its frames renamed
+    too. Drop a photo on one of its frames first: it is below the doc after.
+    On a doc built by 5.x, edit a Do and a line under Accessibility, then
+    update: both edits are in the new doc.
+18. **Changed while it builds.** With AI writing on, press **Update docs** and
+    type in the doc while it is writing. The panel says the doc changed and
+    was left as it is, and your words are there. Press it again: the doc is
+    rebuilt with them, and the AI count drops once in all.
+19. **Not its doc.** Detach a doc, then press **Create docs** for its
+    component. The button reads **Create docs**, the detached doc stays, and a
+    new one is placed beside the component. Do the same with an empty Section
+    of your own named "<component>: Documentation": it stays.
+
 Rows 12 and 13 were added on 2026-10-11 for Figma slots and have not been run.
+Rows 14 to 19 were added on 2026-12-22 and have not been run.
 
 Also verify a nested selection resolves to its enclosing component and a
 non-component selection shows an actionable empty state with no toast. Click

@@ -32,7 +32,7 @@ const page = (name: string, children: FakeNode[]) => node('PAGE', `page:${name}`
 
 /** A doc Section carrying `link`, holding one generated text run. */
 function docSection(id: string, name: string, link: ComponentDocLink | FoundationDocLink, body = 'Generated'): FakeNode {
-  const s = node('SECTION', id, { name, children: [text(body)] });
+  const s = node('SECTION', id, { name, children: [node('FRAME', `frame:${id}`, { children: [text(body)] })] });
   s.data[DOC_LINK_KEY] = serializeDocLink(link);
   return s;
 }

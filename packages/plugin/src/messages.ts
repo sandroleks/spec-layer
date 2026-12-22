@@ -1,5 +1,5 @@
 import type {
-  SerializedNode, SerializedFoundation, FoundationSelection, FoundationScope, ProseV2,
+  SerializedNode, SerializedFoundation, FoundationSelection, FoundationScope, ProseV2, ProseV2Key,
   SpecHashProjection, FoundationUnitContent,
 } from '@spec-layer/extractor';
 import type { BrandTheme } from './brandColors';
@@ -66,6 +66,20 @@ export interface PublishComponentSource {
   prose: ProseV2 | null;
 }
 
+/** The doc a component build is about to replace, read from the canvas. */
+export interface ExistingDoc {
+  docId: string;
+  /** Generated content was edited by hand, which a rebuild replaces. */
+  selfEdited: boolean;
+  /** Everything its writing sections say, AI text included. */
+  prose: ProseV2 | null;
+  /** The keys of `prose` a person wrote or changed. Never asked of the model,
+   *  never replaced. */
+  personKeys: ProseV2Key[];
+  /** The doc as it read, for `renderDocFrame.replaces`. */
+  fingerprint: string;
+}
+
 export type MainToUi =
   | { type: 'selection'; node: SerializedNode | null; fileKey: string;
       /** `figma.root.name`, which only main can read. Absent means the brief
@@ -105,6 +119,9 @@ export type MainToUi =
   /** Reply to `ifChanged` when nothing changed. The UI keeps its rows and
    *  resumes a paused pass. */
   | { type: 'libraryUnchanged' }
+  /** Reply to `requestExistingDoc`; `doc` null when the component has none. */
+  | { type: 'existingDoc'; nodeId: string; doc: ExistingDoc | null }
+  | { type: 'existingDocError'; nodeId: string; message: string }
   /** Follows a `selection`, so the selection never waits on the registry scan. */
   | { type: 'selectionDoc'; nodeId: string; hasDoc: boolean }
   /** `groupDescriptions` is the whole-canvas merge re-derived after the change.
@@ -121,8 +138,9 @@ export type MainToUi =
   | { type: 'writingGaps'; docId: string; passId: string; gaps: WritingGap[] }
   | { type: 'descriptionsWritten'; docId: string; written: string[]; failed: { key: string; message: string }[] }
   /** `prose` is the canvas read back through its editorial tags, the stored
-   *  DOC_PROSE_KEY blob filling gaps. Update builds from it, never regenerates. */
-  | { type: 'docSource'; docId: string; node: SerializedNode; fileKey: string; fileName?: string; config: DocConfig; selfEdited: boolean; prose: ProseV2 | null; intent: DocSourceIntent }
+   *  DOC_PROSE_KEY blob filling gaps. Update builds from it, never regenerates.
+   *  `personKeys` as on ExistingDoc: a Rebuild asks the model for none of them. */
+  | { type: 'docSource'; docId: string; node: SerializedNode; fileKey: string; fileName?: string; config: DocConfig; selfEdited: boolean; prose: ProseV2 | null; personKeys: ProseV2Key[]; fingerprint: string; intent: DocSourceIntent }
   | { type: 'docSourceError'; docId: string; message: string }
   /** `groupDescriptions` merges every foundation doc's stored descriptions on
    *  canvas, keyed by collection name then folder path; absent when none has
@@ -207,8 +225,11 @@ export type UiToMain =
    *  changed" from "extractor changed". `prose` is stored so Copy need not
    *  regenerate; absent without AI. `baseline` is the projection `contentHash`
    *  hashed, stored under DOC_BASELINE_KEY for the Library diff; main never
-   *  recomputes it. `docId` names the doc an Update replaces; Create omits it. */
-  | { type: 'renderDocFrame'; model: DocFrameModel; nodeId: string; contentHash: string; extractorVersion: string; config: DocConfig; prose?: ProseV2; baseline: SpecHashProjection; docId?: string }
+   *  recomputes it. `replaces` names the doc the build read and what it said;
+   *  main replaces no doc without it, or one that has changed since. */
+  | { type: 'renderDocFrame'; model: DocFrameModel; nodeId: string; contentHash: string; extractorVersion: string; config: DocConfig; prose?: ProseV2; baseline: SpecHashProjection; replaces?: { docId: string; fingerprint: string } }
+  /** Before a panel build: what the component's current doc holds. */
+  | { type: 'requestExistingDoc'; nodeId: string }
   | { type: 'requestDocProse'; docId: string }
   /** Lazy, sent only when a drifted row expands, to keep `library` lean. */
   | { type: 'requestDocBaseline'; docId: string }

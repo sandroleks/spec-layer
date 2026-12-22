@@ -1,3 +1,4 @@
+import { noDoc } from './noDoc';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   extract, specHashProjection, specContentHash, contentHash, ProseProxyError,
@@ -80,7 +81,7 @@ const prose: ProseV2 = {
 };
 
 const badSource: DocSource = {
-  docId: 'd1',
+  docId: 'd1', personKeys: [], fingerprint: 'fp',
   // `null` makes `extract()` genuinely throw (matches the broken fixture in
   // copyBrief.test.ts), rather than relying on `parent` being unstubbed to
   // fail the message send.
@@ -91,7 +92,7 @@ const badSource: DocSource = {
 };
 
 const goodSource: DocSource = {
-  docId: 'd2',
+  docId: 'd2', personKeys: [], fingerprint: 'fp',
   node: buttonNode(),
   fileKey: 'f1',
   // aiEnabled is on, and Update still must not call the model.
@@ -275,7 +276,7 @@ describe('mergeTopUp', () => {
 
 describe('topUpProseForRebuild', () => {
   const src: DocSource = {
-    docId: 'd1', node: buttonNode(), fileKey: 'F',
+    docId: 'd1', personKeys: [], fingerprint: 'fp', node: buttonNode(), fileKey: 'F',
     config: { sections: ['definition', 'whenToUse', 'keyboard'], variantIds: [], measureViews: [], includeHidden: false, aiEnabled: true, anatomyView: 'diagram' },
     prose: { v: 2, overview: { lede: 'Kept.', body: [] } },
   };
@@ -364,7 +365,7 @@ describe('takeTopUpNote', () => {
   it('pins the fix: draining the note for one failed rebuild leaves nothing for a later, unrelated document to inherit', async () => {
     // A stale-version doc whose top-up fails leaves a note on the shared slot.
     const failing: DocSource = {
-      docId: 'a', node: buttonNode(), fileKey: 'F',
+      docId: 'a', personKeys: [], fingerprint: 'fp', node: buttonNode(), fileKey: 'F',
       config: { sections: ['whenToUse', 'keyboard'], variantIds: [], measureViews: [], includeHidden: false, aiEnabled: true, anatomyView: 'diagram' },
       prose: null,
     };
@@ -387,7 +388,7 @@ describe('takeTopUpNote', () => {
     // config requests never calls the model at all, and must not inherit the
     // earlier document's failure note.
     const complete: DocSource = {
-      docId: 'c', node: buttonNode(), fileKey: 'F',
+      docId: 'c', personKeys: [], fingerprint: 'fp', node: buttonNode(), fileKey: 'F',
       config: { sections: ['accessibility'], variantIds: [], measureViews: [], includeHidden: false, aiEnabled: true, anatomyView: 'diagram' },
       prose: { v: 2, semantics: ['Focusable.'] },
     };
@@ -412,7 +413,7 @@ describe('createDocFrame', () => {
     await createDocFrame(state, {
       sections: new Set(['definition', 'tokens']),
       variantIds: new Set(),
-    }, ui);
+    }, ui, noDoc);
     expect(ui.errors).toEqual([]);
     expect(generateProse).not.toHaveBeenCalled();
 
@@ -435,7 +436,7 @@ describe('createDocFrame', () => {
     await createDocFrame(state, {
       sections: new Set(['keyboard', 'related']),
       variantIds: new Set(),
-    }, fakePresenter());
+    }, fakePresenter(), noDoc);
     expect(state.lastOmitted).toEqual([
       { id: 'related', label: 'Related components', reason: 'nothingToShow' },
       { id: 'keyboard', label: 'Keyboard', reason: 'placeholder' },
@@ -454,7 +455,7 @@ describe('createDocFrame', () => {
     state.figmaUserId = null;
     expect(canGenerate(state)).toBe(false);
 
-    await createDocFrame(state, { sections: new Set(['definition']), variantIds: new Set() }, fakePresenter());
+    await createDocFrame(state, { sections: new Set(['definition']), variantIds: new Set() }, fakePresenter(), noDoc);
     const msg = sent.find((m) => (m as { type: string }).type === 'renderDocFrame') as {
       config: { aiEnabled: boolean };
     };
@@ -470,7 +471,7 @@ describe('createDocFrame', () => {
     state.figmaUserId = 'u1';
     expect(canGenerate(state)).toBe(true);
 
-    await createDocFrame(state, { sections: new Set(['definition']), variantIds: new Set() }, fakePresenter());
+    await createDocFrame(state, { sections: new Set(['definition']), variantIds: new Set() }, fakePresenter(), noDoc);
     const msg = sent.find((m) => (m as { type: string }).type === 'renderDocFrame') as {
       config: { aiEnabled: boolean };
     };

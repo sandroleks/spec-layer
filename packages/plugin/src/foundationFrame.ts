@@ -20,6 +20,7 @@ import { buildBrandHeader, HEADER_PAD_X } from './brandHeader';
 import {
   contrastBlockModel, contrastBlockWidth, matrixFrame, type ContrastBlockModel,
 } from './foundationContrast';
+import { markGenerated } from './keptItems';
 import type { resolveTheme } from './brandColors';
 import type { PillState } from './publishPill';
 
@@ -664,6 +665,7 @@ function finishCard(card: FrameNode, title: string): SectionNode {
   try {
     section.name = `Foundations: ${title}`;
     section.appendChild(card);
+    markGenerated(card);
     card.x = 40;
     card.y = 40;
     section.resizeWithoutConstraints(card.width + 80, card.height + 80);

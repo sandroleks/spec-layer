@@ -3,7 +3,7 @@ import { dispatchUiMessage, type DispatchDeps } from './uiDispatch';
 import { serializeNode, mainComponentRef } from './serialize';
 import type { NodeResolver, ResolvedStyle } from './serialize';
 import { memoizedResolver } from './resolverMemo';
-import type { MainToUi, UiToMain, PublishComponentSource, PublishInfo } from './messages';
+import type { ExistingDoc, MainToUi, UiToMain, PublishComponentSource, PublishInfo } from './messages';
 import { ProgrammaticSelection } from './programmaticSelection';
 import { serializeFoundation } from './serializeFoundation';
 import { createFoundationReader } from './foundationReader';
@@ -14,7 +14,7 @@ import {
   type FoundationSpec, type FoundationUnit, type FoundationUnitContent,
   type FoundationVariableRow, type SerializedFoundation, type ColorContrastReport,
   type ProseV2,
-  UNKNOWN_FILE_KEY,
+  PROSE_V2_KEYS, UNKNOWN_FILE_KEY,
 } from '@spec-layer/extractor';
 import { buildDocFrames } from './docFrame';
 import { buildFoundationFrame, isColorRow } from './foundationFrame';
@@ -36,7 +36,8 @@ import {
   serializeBaseline, baselineFor,
   type DocLinkData, type FoundationDocLink, type DocRegistry, type DocBaseline,
 } from './docLink';
-import { readCanvasProse, mergeProse, collectGeneratedText, PLACEHOLDER_TAG_KEY, type ProseNodeLike } from './canvasProse';
+import { docFingerprint, generatedText, planHandover, writtenProse } from './keptItems';
+import { drawnProse, mergeProse, personKeys, PLACEHOLDER_TAG_KEY } from './canvasProse';
 import { componentWritingGaps } from './writingGaps';
 import { writeDescriptions, type DescriptionHost } from './descriptionWriter';
 import { ALL_SECTIONS } from './ui/docModel';
@@ -466,20 +467,27 @@ figma.on('selectionchange', () => {
   void postSelection().catch(() => {/* handled inside */});
 });
 
-/** The generated lane's text, everything selfHash covers. Editorial slots (an
- *  Update keeps them) and instances (they mirror the source) are skipped; see
- *  canvasProse.ts. */
-function collectGeneratedLane(node: BaseNode): string[] {
-  return collectGeneratedText(node as unknown as ProseNodeLike);
-}
-
 /**
  * The guidelines a doc currently carries: what its canvas says, with the
  * stored blob filling any slot the canvas does not render.
  */
 function mergedProse(section: SectionNode): ProseV2 | null {
-  const prose = parseProse(section.getPluginData(DOC_PROSE_KEY));
-  return mergeProse(prose, readCanvasProse(section as unknown as ProseNodeLike));
+  return docWriting(section, null).prose;
+}
+
+/** `mergedProse`, with the keys of it a person wrote or changed: by this
+ *  build's reading of the canvas, or an earlier one's kept on the link. */
+function docWriting(section: SectionNode, link: DocLinkData | null): Pick<ExistingDoc, 'prose' | 'personKeys'> {
+  const stored = parseProse(section.getPluginData(DOC_PROSE_KEY));
+  const canvas = writtenProse(section);
+  const prose = mergeProse(stored, canvas);
+  const { personKeys: before = [], drawnProse: drawn } = link && !isFoundationLink(link) ? link : {};
+  const now = drawnProse(canvas);
+  // A section that was drawn and now says nothing was cleared, which hands it
+  // back: it is nobody's words anymore.
+  const kept = before.filter((key) => !(drawn?.[key] && !now[key]));
+  const person = new Set([...kept, ...personKeys(canvas, drawn, stored)]);
+  return { prose, personKeys: PROSE_V2_KEYS.filter((key) => person.has(key) && prose?.[key] !== undefined) };
 }
 
 /** Annotate in Dev Mode's view of the file. Every Figma read the sync makes goes
@@ -618,8 +626,9 @@ async function liveFoundationGroupDescriptions(): Promise<Record<string, Record<
   }
 }
 
-// A source's doc: from the registry (any page), else a name match on the
-// current page, which adopts pre-2.1 docs.
+// A source's doc: from the registry (any page), else a Section on the current
+// page that still carries this source's link. A name alone is never enough: a
+// detached doc keeps its name, and a person can use the same one.
 async function findExistingDoc(
   sourceNodeId: string,
   sectionName: string,
@@ -629,13 +638,11 @@ async function findExistingDoc(
     // Foundation docs resolve by scope, never here.
     if (data && !isFoundationLink(data) && data.sourceNodeId === sourceNodeId) return section;
   }
-  // Adopt only an unstamped Section or this source's own. Another source's
-  // doc, or a foundation doc, that merely shares the name is not replaced.
   for (const child of figma.currentPage.children) {
     try {
       if (child.type === 'SECTION' && child.name === sectionName) {
         const data = parseDocLink((child as SectionNode).getPluginData(DOC_LINK_KEY));
-        if (!data || (!isFoundationLink(data) && data.sourceNodeId === sourceNodeId)) return child as SectionNode;
+        if (data && !isFoundationLink(data) && data.sourceNodeId === sourceNodeId) return child as SectionNode;
       }
     } catch { /* skip unresolved child */ }
   }
@@ -844,13 +851,18 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
       let committed = false; // true once the old doc has been replaced by the new one
       try {
         const sectionName = `${msg.model.componentName}: Documentation`;
-        const existing = await docToReplace(msg.docId, msg.nodeId, sectionName);
+        const existing = await docToReplace(msg.replaces?.docId, msg.nodeId, sectionName);
         // Read now: a removed node throws on any property read but `.removed`,
         // and the registry prune after commit needs this id.
         const existingId = existing ? existing.id : null;
         // The publish record survives a rebuild. Read before remove(), like the position.
         const publishRaw = existing ? existing.getPluginData(PUBLISH_RECORD_KEY) : '';
         const pill: PillState = pillState(parsePublishRecord(publishRaw), msg.contentHash);
+        // Whose words the new doc carries over, for the build after this one.
+        const personKeys = existing
+          ? docWriting(existing, parseDocLink(existing.getPluginData(DOC_LINK_KEY))).personKeys
+            .filter((key) => msg.prose?.[key] !== undefined)
+          : [];
 
         // A rebuilt doc stays on the old doc's page; a new one lands on this page.
         let targetPage: PageNode = figma.currentPage;
@@ -871,7 +883,7 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
           v: 1,
           sourceNodeId: msg.nodeId,
           contentHash: msg.contentHash,
-          selfHash: textContentHash(collectGeneratedLane(section)),
+          selfHash: textContentHash(generatedText(section)),
           config: msg.config,
           generatedAt: Date.now(),
           pluginVersion: typeof __PLUGIN_VERSION__ === 'string' ? __PLUGIN_VERSION__ : '',
@@ -880,6 +892,8 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
           // What the UI drew as a placeholder; a person typing over one shows
           // up as a hand edit, and the next Update rewrites this list.
           unwrittenSections: msg.model.sections.filter((s) => s.kind === 'placeholder').map((s) => s.id),
+          ...(personKeys.length > 0 ? { personKeys } : {}),
+          drawnProse: drawnProse(writtenProse(section)),
         };
         section.setPluginData(DOC_LINK_KEY, serializeDocLink(data));
         // Written with the link, after the build succeeded, so a failed build
@@ -898,9 +912,16 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
         // source when it is on this page, else as near the old spot as is
         // clear; a new doc whose source is gone or elsewhere goes near the
         // middle of the view.
-        const size = { width: section.width, height: section.height };
-        const exclude = new Set(existingId ? [existingId, section.id] : [section.id]);
         const source = await figma.getNodeByIdAsync(msg.nodeId).catch(() => null);
+        // Nothing awaits from here to the commit, so what is read in the old
+        // doc now is what is in it. Words typed since the UI read it are not in
+        // the new one.
+        if (existing && docFingerprint(existing) !== msg.replaces?.fingerprint) {
+          throw new Error('This doc changed while the new version was being built, so it was left as it is. Try again.');
+        }
+        const handover = existing ? planHandover(existing, section) : null;
+        const size = handover?.size ?? { width: section.width, height: section.height };
+        const exclude = new Set(existingId ? [existingId, section.id] : [section.id]);
         const sourceHere = source !== null && pageOf(source)?.id === targetPage.id;
         const spot = firstSpot(targetPage, exclude, [
           () => (existing ? spotInPlace(existing, size, exclude) : null),
@@ -911,7 +932,7 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
 
         // Point of no return: after this, `section` IS the doc and must survive
         // any later (cosmetic) failure.
-        if (existing) existing.remove();
+        handover?.commit();
         committed = true;
         // Appending moves it to the end of its host, above its siblings. A
         // failed append leaves it where it was built, on this page.
@@ -1188,14 +1209,15 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
 
           // A regenerated unit keeps its spot when it still fits there; a new
           // one lines up beside the last unit placed.
-          const size = { width: section.width, height: section.height };
+          const handover = prior ? planHandover(prior, section) : null;
+          const size = handover?.size ?? { width: section.width, height: section.height };
           const exclude = new Set(prior ? [prior.id, section.id] : [section.id]);
           applySpot(section, firstSpot(targetPage, exclude, prior
             ? [() => spotInPlace(prior, size, exclude), () => spotNearPrior(prior, size, exclude)]
             : [() => spotNear(targetPage, lastPlaced ?? startAnchor, size, exclude)]));
 
           // Stamp before removing the predecessor; see renderDocFrame.
-          data.selfHash = textContentHash(collectGeneratedLane(section));
+          data.selfHash = textContentHash(generatedText(section));
           section.setPluginData(DOC_LINK_KEY, serializeDocLink(data));
           // `content` is the object foundationContentHash hashed for this
           // link, so it is the baseline verbatim.
@@ -1204,11 +1226,11 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
           }));
           if (publishRaw) section.setPluginData(PUBLISH_RECORD_KEY, publishRaw);
 
-          if (prior) {
-            // Write the registry only after prior.remove() succeeds, or a throw
-            // there leaves the prior Section on canvas untracked.
+          if (prior && handover) {
+            // Write the registry only after the prior Section is gone, or a
+            // throw there leaves it on canvas untracked.
             const reg: DocRegistry = removeDoc(readRegistry(), prior.id);
-            prior.remove();
+            handover.commit();
             pending = null; // the new Section is now the doc, whatever happens next
             writeRegistry(addDoc(reg, section.id));
             replaced++;
@@ -1339,14 +1361,15 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
         // On the prior doc's page, at its spot when the rebuilt doc still fits there.
         const targetPage = pageOf(prior) ?? figma.currentPage;
         if (targetPage.id !== figma.currentPage.id) await figma.setCurrentPageAsync(targetPage);
-        const size = { width: section.width, height: section.height };
+        const handover = planHandover(prior, section);
+        const size = handover.size;
         const exclude = new Set([prior.id, section.id]);
         applySpot(section, firstSpot(targetPage, exclude, [
           () => spotInPlace(prior, size, exclude),
           () => spotNearPrior(prior, size, exclude),
         ]));
 
-        data.selfHash = textContentHash(collectGeneratedLane(section));
+        data.selfHash = textContentHash(generatedText(section));
         section.setPluginData(DOC_LINK_KEY, serializeDocLink(data));
         section.setPluginData(DOC_BASELINE_KEY, serializeBaseline({
           v: 1, kind: 'foundation', contentHash: data.contentHash, projection: content,
@@ -1355,7 +1378,7 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
 
         // Stamped and placed before the old doc goes; see renderDocFrame.
         const reg = removeDoc(readRegistry(), prior.id);
-        prior.remove();
+        handover.commit();
         pending = null; // point of no return: the new Section is the doc
         writeRegistry(addDoc(reg, section.id));
 
@@ -1549,6 +1572,29 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
       break;
     }
 
+    case 'requestExistingDoc': {
+      // A read that fails says so. Replying "no doc" would let the build
+      // replace one it never read.
+      try {
+        const source = await figma.getNodeByIdAsync(msg.nodeId);
+        const section = source ? await findExistingDoc(msg.nodeId, `${source.name}: Documentation`) : null;
+        const link = section ? parseDocLink(section.getPluginData(DOC_LINK_KEY)) : null;
+        figma.ui.postMessage({
+          type: 'existingDoc', nodeId: msg.nodeId,
+          doc: section && link ? {
+            docId: section.id,
+            selfEdited: textContentHash(generatedText(section)) !== link.selfHash,
+            ...docWriting(section, link),
+            fingerprint: docFingerprint(section),
+          } : null,
+        } satisfies MainToUi);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        figma.ui.postMessage({ type: 'existingDocError', nodeId: msg.nodeId, message } satisfies MainToUi);
+      }
+      break;
+    }
+
     case 'requestDocBaseline': {
       // A failed baseline read is `baseline: null` ("never updated with this
       // build"); a failed live read is `live: null` ("comparison unavailable").
@@ -1612,14 +1658,16 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
           figma.ui.postMessage({ type: 'docSourceError', docId: msg.docId, message: SOURCE_COMPONENT_GONE } as MainToUi);
           break;
         }
-        const selfEdited = textContentHash(collectGeneratedLane(section)) !== data.selfHash;
+        const selfEdited = textContentHash(generatedText(section)) !== data.selfHash;
+        const writing = docWriting(section, data);
+        const fingerprint = docFingerprint(section);
         const memo = msg.batchId ? updateBatchResolvers.forPass(msg.batchId) : memoizedResolver(resolver);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const node = await serializeNode(src as any, memo);
         const fileKey = currentFileKey();
         figma.ui.postMessage({
           type: 'docSource', docId: msg.docId, node, fileKey, fileName: figma.root.name,
-          config: data.config, selfEdited, prose: mergedProse(section), intent: msg.intent,
+          config: data.config, selfEdited, ...writing, fingerprint, intent: msg.intent,
         } as MainToUi);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
