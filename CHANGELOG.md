@@ -169,6 +169,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Pro takes a license key from Spec Layer's own store only.** The proxy
+  accepted any active Lemon Squeezy key, because the License API answers for
+  every store's keys and nothing looked at which store sold it. Validating,
+  activating and every request that carries a key now check the store. Keys
+  bought from Spec Layer work as before.
 - **Update docs on the Component screen keeps what you wrote.** It drew the
   doc from the AI draft alone, so text typed over a placeholder, a rewritten
   AI line, and AI text built while AI writing was on all went back to
