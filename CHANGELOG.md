@@ -184,9 +184,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and hash as before. A doc made by the old one-per-group split keeps
   resolving, hashing and updating as it did; Create makes the packed docs
   beside it, so delete the old ones. An old one-variable doc from a flat
-  collection shows as Source missing, which offers no Update: create the
-  collection's docs again and delete it. On regenerate, a whole-source doc, a legacy group doc and a
-  packed doc never match each other's Section.
+  collection shows as Source missing, which offers no Update; the row says
+  to create the collection's docs again and delete it. On regenerate, a
+  whole-source doc, a legacy group doc and a packed doc never match each
+  other's Section.
+- **A Library row that reads Source missing says why.** The row offered no
+  Update and gave no reason, and the message written for it was only sent by
+  the Update it hid. The reason now sits under the title: the source
+  component or the collection is no longer in this file, none of a packed
+  doc's groups are left, no group of that name is left, or variables that
+  are not in a group now share one doc, with what to do about it. A refused
+  Update says the same words after "Couldn't update this doc.". A missing
+  group is now said to be gone from its collection or style list, not from
+  the whole file, since that is all that was searched, and a renamed
+  collection is called by its current name. No hash moves, so
+  `EXTRACTOR_VERSION` does not.
 - **Docs land beside their component and never on top of anything.** A
   component inside a Section got its doc at the component's position within
   that Section, read as a page position, so the doc landed far from the

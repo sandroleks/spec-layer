@@ -302,25 +302,42 @@ export function foundationScopeKey(s: FoundationScope): string {
   return `coll:${s.collectionId}${group}`;
 }
 
+/** Why a component doc is orphaned: the row says it, and so does a refused Update or Copy. */
+export const SOURCE_COMPONENT_GONE =
+  'This doc’s source component is no longer in this file, so it can’t be updated or copied.';
+
 /**
- * Why a group-scoped doc cannot update. A doc made before folderless variables
- * shared one doc stored a variable's own name as its group; that variable is
- * still here, so "nothing is named" would be false.
+ * Why a foundation scope resolves to nothing, for a scope `unitContent`
+ * answered null for, already retargeted. Only the doc's own source was
+ * searched, so a missing group is never called gone from the whole file.
+ *
+ * A doc made before folderless variables shared one doc stored a variable's
+ * own name as its group; that variable is still here, so "no group" alone
+ * would not say what to do.
  */
-export function missingGroupMessage(spec: FoundationSpec, scope: FoundationScope): string {
-  if (scope.groups !== undefined) return 'Couldn’t update this doc. None of its groups are in this file anymore.';
-  const group = scope.group ?? '';
-  const names = scope.target === 'collection'
-    ? spec.collections.find((c) => c.id === scope.collectionId)?.variables.map((v) => v.name) ?? []
-    : (scope.target === 'textStyles' ? spec.textStyles : spec.effectStyles).map((s) => s.name);
-  if (group !== '' && names.includes(group)) {
-    const kind = scope.target === 'collection' ? 'Variables' : 'Styles';
-    const source = scope.target === 'collection' ? `the ${scope.collectionName} docs`
-      : scope.target === 'textStyles' ? 'the text styles doc' : 'the effect styles doc';
-    return `Couldn’t update this doc. ${kind} that are not in a group now share one doc. `
-      + `Create ${source} again, then delete this one.`;
+export function missingScopeReason(spec: FoundationSpec, scope: FoundationScope): string {
+  const collection = scope.target === 'collection'
+    ? spec.collections.find((c) => c.id === scope.collectionId) : undefined;
+  if (scope.target === 'collection' && !collection) return 'Its collection is no longer in this file.';
+  // The live name: a renamed collection keeps its id, and the user looks for this one.
+  const where = collection ? `the ${collection.name} collection`
+    : scope.target === 'textStyles' ? 'this file’s text styles' : 'this file’s effect styles';
+  const groups = scope.groups ?? [scope.group ?? ''];
+  // The root group has no name to quote.
+  if (groups.every((g) => g === '')) {
+    return `Everything it covered in ${where} has been moved into a group or deleted.`;
   }
-  return `Couldn’t update this doc. No group named “${group}” is in this file anymore.`;
+  if (scope.groups !== undefined) return `None of its groups are in ${where} anymore.`;
+  const group = groups[0];
+  const names = collection ? collection.variables.map((v) => v.name)
+    : (scope.target === 'textStyles' ? spec.textStyles : spec.effectStyles).map((s) => s.name);
+  if (names.includes(group)) {
+    const kind = collection ? 'Variables' : 'Styles';
+    const source = collection ? `the ${collection.name} docs`
+      : scope.target === 'textStyles' ? 'the text styles doc' : 'the effect styles doc';
+    return `${kind} that are not in a group now share one doc. Create ${source} again, then delete this one.`;
+  }
+  return `No group named “${group}” is in ${where} anymore.`;
 }
 
 /**

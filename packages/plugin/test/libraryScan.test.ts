@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { scanLibrary, libraryReply, type LibraryScanHost, type LibraryScan } from '../src/libraryScan';
 import {
-  DOC_LINK_KEY, serializeDocLink, textContentHash,
+  DOC_LINK_KEY, serializeDocLink, textContentHash, SOURCE_COMPONENT_GONE,
   type ComponentDocLink, type FoundationDocLink,
 } from '../src/docLink';
 import {
@@ -135,6 +135,41 @@ describe('scanLibrary', () => {
     expect(scan.entries.map((e) => e.sourceExists)).toEqual([true, false]);
     // No page to point at either way, so the locator falls back to the name.
     expect(scan.entries.map((e) => e.sourceLabel)).toEqual(['A', 'B']);
+  });
+
+  it('says why each missing source is missing, and says nothing where it is not', async () => {
+    const spec = buildFoundation(dump());
+    const semantic = foundationLink();
+    const scoped = (over: object): FoundationDocLink => ({
+      ...semantic, scope: { ...semantic.scope, ...over } as FoundationDocLink['scope'],
+    });
+    const docs = {
+      'doc:component': docSection('doc:component', 'A: Documentation', componentLink('src:gone')),
+      'doc:unloaded': docSection('doc:unloaded', 'B: Documentation', componentLink('src:unloaded')),
+      'doc:collection': docSection('doc:collection', 'Foundations: Old', scoped({ collectionId: 'gone', collectionName: 'Old' })),
+      'doc:group': docSection('doc:group', 'Foundations: Semantic · nope', scoped({ group: 'nope' })),
+      'doc:pack': docSection('doc:pack', 'Foundations: Semantic · nope to nada', scoped({ groups: ['nope', 'nada'] })),
+      'doc:live': docSection('doc:live', 'Foundations: Semantic', semantic),
+    };
+    const scan = await scanLibrary(Object.keys(docs), host({
+      ...docs, 'src:gone': null, 'src:unloaded': new Error('page not loaded'),
+    }, spec));
+    expect(scan.error).toBeNull();
+    expect(scan.entries.map((e) => [e.docId, e.sourceExists, e.sourceMissingReason])).toEqual([
+      ['doc:component', false, SOURCE_COMPONENT_GONE],
+      ['doc:unloaded', true, undefined],
+      ['doc:collection', false, 'Its collection is no longer in this file.'],
+      ['doc:group', false, 'No group named “nope” is in the Semantic collection anymore.'],
+      ['doc:pack', false, 'None of its groups are in the Semantic collection anymore.'],
+      ['doc:live', true, undefined],
+    ]);
+  });
+
+  it('gives no reason when the foundation read failed, since nothing was found missing', async () => {
+    const doc = docSection('doc:1', 'Foundations: Semantic', foundationLink());
+    const scan = await scanLibrary(['doc:1'], host({ 'doc:1': doc }, null));
+    expect(scan.entries[0]).toMatchObject({ sourceExists: true });
+    expect(scan.entries[0]).not.toHaveProperty('sourceMissingReason');
   });
 
   it('leaves a detached Section and a dangling id out of alive so the caller can prune them', async () => {

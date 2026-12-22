@@ -380,6 +380,7 @@ export function libraryRowMarkup(
     `<time>${esc(row.ageLabel)}</time>` +
     menuMarkup(row, menuDocId === row.docId, busy) +
     '</div>' +
+    (row.missingReason ? `<p class="sl-library-missing-reason">${esc(row.missingReason)}</p>` : '') +
     (update ? changeDetailsMarkup({ ...row, expanded }) : '') +
     '</article>'
   );

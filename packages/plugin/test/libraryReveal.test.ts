@@ -43,6 +43,7 @@ function row(
     changeGroups: null,
     changeState: 'idle',
     changeUnavailableReason: null,
+    missingReason: null,
     ...overrides,
   };
 }

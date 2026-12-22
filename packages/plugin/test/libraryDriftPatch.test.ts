@@ -19,7 +19,7 @@ function row(docId: string, status: LibraryRowPresentation['status']): LibraryRo
     sourceLabel: `Components · ${docId}`, sourceNodeId: `source-${docId}`, ageLabel: '3d ago',
     status, expanded: false, canOpenFrame: true, canOpenSource: true,
     canUpdate: status === 'updateAvailable', canDetach: true, canRemove: true, canCopy: false, canAnnotate: false,
-    changeGroups: null, changeState: 'idle', changeUnavailableReason: null,
+    changeGroups: null, changeState: 'idle', changeUnavailableReason: null, missingReason: null,
   };
 }
 

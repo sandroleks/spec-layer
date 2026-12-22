@@ -41,6 +41,7 @@ function row(
     changeGroups: null,
     changeState: 'idle',
     changeUnavailableReason: null,
+    missingReason: null,
     ...overrides,
   };
 }
@@ -187,6 +188,23 @@ describe('library screen presentation', () => {
     expect(markup).toContain('data-library-disclosure="buttonText"');
     expect(markup).toContain('data-library-status="edited"');
     expect(markup).toContain('data-library-status="orphaned"');
+  });
+
+  it('says under a source-missing row why its source is missing', () => {
+    const markup = libraryRowMarkup(row('spacing', 'orphaned', {
+      canUpdate: false, missingReason: 'No group named “<space>” is in the static collection anymore.',
+    }), 'spacing', false);
+    expect(markup).toContain('Source missing');
+    expect(markup).toContain('<p class="sl-library-missing-reason">'
+      + 'No group named “&lt;space&gt;” is in the static collection anymore.</p>');
+    expect(markup).not.toContain('data-library-action="update"');
+    expect(markup).not.toContain('data-library-disclosure');
+  });
+
+  it('draws a source-missing row with no reason as it always has', () => {
+    const markup = libraryRowMarkup(row('spacing', 'orphaned', { canUpdate: false }), null, false);
+    expect(markup).toContain('Source missing');
+    expect(markup).not.toContain('sl-library-missing-reason');
   });
 
   it('keeps pending and unavailable checks distinct from in-sync claims', () => {

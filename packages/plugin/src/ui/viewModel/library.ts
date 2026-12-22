@@ -61,6 +61,8 @@ export interface LibraryRowModel {
   sourceNodeId: string;
   ageLabel: string;
   status: LibraryRowStatus;
+  /** Why the source is missing; null on any other row, or when main sent no reason. */
+  missingReason: string | null;
   expanded: boolean;
   canOpenFrame: boolean;
   canOpenSource: boolean;
@@ -237,6 +239,7 @@ export function buildLibraryRow(
     sourceNodeId: entry.sourceNodeId,
     ageLabel: formatLibraryAge(entry.generatedAt, options.now),
     status,
+    missingReason: status === 'orphaned' ? entry.sourceMissingReason ?? null : null,
     expanded,
     canOpenFrame: true,
     canOpenSource: componentSourceAvailable,
