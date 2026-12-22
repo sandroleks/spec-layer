@@ -199,6 +199,27 @@ open: nothing should pop up on the canvas.
    longer, and generate the docs with contrast shown. The long mode name,
    used as the label over its own contrast grid, wraps rather than widening
    the card.
+9. **Packed docs.** Use a collection of more than 150 variables spread over
+   many small top-level groups, for example twenty groups of ten. Create
+   docs. It makes a few docs, not one per group: each holds whole groups in
+   their Figma order, at most 150 rows unless one group alone is larger, and
+   no group is split between two docs. Each title names the first and last
+   group ("components · Button to Pagination"), and each footer reads "Part
+   2 of 5, covering" and lists every group in that doc. Create docs again
+   without changing the source: each doc is replaced in place and none is
+   added. Every row reads in sync in Library.
+10. **Variables with no group.** Use a collection of more than 150 variables
+    with no slash in any name. Create docs. It makes one doc titled with the
+    collection's name, not one per variable. Then add 150 or more variables
+    in named groups to the same collection and create docs again: the
+    ungrouped ones stay together in one doc, and that doc's footer lists
+    them as "the variables that are not in a group".
+11. **Docs from the old split.** In 7.0.0, create docs for the collections
+    from rows 9 and 10, then open the file in this build. A doc for one
+    named group still reads in sync and updates as before. A doc for one
+    ungrouped variable reads **Source missing** and offers no **Update**.
+    Create docs again: the packed docs appear beside the old ones, and no
+    old doc is removed or overwritten.
 
 ### Foundation Context v5 Copy matrix
 
