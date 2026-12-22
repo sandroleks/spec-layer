@@ -3,7 +3,7 @@ import { EXTRACTOR_VERSION, buildFoundation, type ProseV2, type SpecHashProjecti
 import {
   serializeDocLink, parseDocLink, serializeRegistry, parseRegistry,
   addDoc, removeDoc, pruneRegistry, textContentHash, resolveStatus,
-  isFoundationLink, foundationScopeKey, retargetScope, mergeFoundationGroupDescriptions, missingGroupMessage,
+  isFoundationLink, foundationScopeKey, retargetScope, mergeFoundationGroupDescriptions, missingScopeReason, SOURCE_COMPONENT_GONE,
   DOC_LINK_KEY, DOC_PROSE_KEY, DOC_BASELINE_KEY, BASELINE_BUDGET_BYTES,
   serializeProse, parseProse, PROSE_BUDGET_BYTES,
   serializeBaseline, parseBaseline, baselineFor,
@@ -351,37 +351,73 @@ describe('mergeFoundationGroupDescriptions', () => {
   });
 });
 
-describe('missingGroupMessage', () => {
-  const dump = (names: string[]) => buildFoundation({
-    fileKey: 'F', extractedAt: '2026-11-06T00:00:00.000Z', externals: [], textStyles: [], effectStyles: [],
-    collections: [{ id: 'c1', name: 'static', defaultModeId: 'm1', modes: [{ modeId: 'm1', name: 'Light' }],
+describe('missingScopeReason', () => {
+  const dump = (names: string[], styles: string[] = [], collectionName = 'static') => buildFoundation({
+    fileKey: 'F', extractedAt: '2026-11-06T00:00:00.000Z', externals: [], effectStyles: [],
+    textStyles: styles.map((name, i) => ({
+      id: `s${i}`, name, description: '', fontFamily: 'Inter', fontStyle: 'Regular', fontSize: 16,
+      lineHeight: { unit: 'AUTO' as const }, letterSpacing: { unit: 'PIXELS' as const, value: 0 },
+      paragraphSpacing: 0, paragraphIndent: 0, textCase: 'ORIGINAL', textDecoration: 'NONE', boundVariables: {},
+    })),
+    collections: [{ id: 'c1', name: collectionName, defaultModeId: 'm1', modes: [{ modeId: 'm1', name: 'Light' }],
       variables: names.map((name, i) => ({ id: `v${i}`, name, resolvedType: 'FLOAT' as const,
         description: '', codeSyntax: {}, valuesByMode: { m1: i } })) }],
   });
-  const scope = (group: string) => ({
-    target: 'collection' as const, collectionId: 'c1', collectionName: 'static', group, modeIds: ['m1'],
-  });
+  const whole = {
+    target: 'collection' as const, collectionId: 'c1', collectionName: 'static', modeIds: ['m1'],
+  };
+  const scope = (group: string) => ({ ...whole, group });
 
   it('explains a one-variable doc from before folderless variables were pooled', () => {
-    expect(missingGroupMessage(dump(['tooltipPadding', 'color/x']), scope('tooltipPadding')))
-      .toBe('Couldn’t update this doc. Variables that are not in a group now share one doc. '
-        + 'Create the static docs again, then delete this one.');
+    expect(missingScopeReason(dump(['tooltipPadding', 'color/x']), scope('tooltipPadding')))
+      .toBe('Variables that are not in a group now share one doc. Create the static docs again, then delete this one.');
   });
 
-  it('says the group is gone when no variable carries that name either', () => {
-    expect(missingGroupMessage(dump(['color/x']), scope('space')))
-      .toBe('Couldn’t update this doc. No group named “space” is in this file anymore.');
+  it('explains the same for a one-style doc', () => {
+    expect(missingScopeReason(dump([], ['Body']), { target: 'textStyles', group: 'Body' }))
+      .toBe('Styles that are not in a group now share one doc. Create the text styles doc again, then delete this one.');
+  });
+
+  it('names the collection as it is called now, since that is what the Foundations list shows', () => {
+    expect(missingScopeReason(dump(['tooltipPadding'], [], 'Static tokens'), scope('tooltipPadding')))
+      .toContain('Create the Static tokens docs again');
+  });
+
+  it('says the collection is gone', () => {
+    expect(missingScopeReason(dump(['color/x']), { ...whole, collectionId: 'gone' }))
+      .toBe('Its collection is no longer in this file.');
+    expect(missingScopeReason(dump(['color/x']), { ...scope('color'), collectionId: 'gone' }))
+      .toBe('Its collection is no longer in this file.');
+  });
+
+  // Only the doc's own source was searched: another collection may still have
+  // a group of that name, so "in this file" would claim too much.
+  it('says a group is gone from its source, not from the whole file', () => {
+    expect(missingScopeReason(dump(['color/x']), scope('space')))
+      .toBe('No group named “space” is in the static collection anymore.');
+    expect(missingScopeReason(dump([], ['Body/S']), { target: 'textStyles', group: 'Heading' }))
+      .toBe('No group named “Heading” is in this file’s text styles anymore.');
+    expect(missingScopeReason(dump([]), { target: 'effectStyles', group: 'Elevation' }))
+      .toBe('No group named “Elevation” is in this file’s effect styles anymore.');
   });
 
   it('says a pack is gone when none of its groups is left', () => {
-    expect(missingGroupMessage(dump(['color/x']), {
-      target: 'collection', collectionId: 'c1', collectionName: 'static', groups: ['space', 'radius'], modeIds: ['m1'],
-    }))
-      .toBe('Couldn’t update this doc. None of its groups are in this file anymore.');
+    expect(missingScopeReason(dump(['color/x']), { ...whole, groups: ['space', 'radius'] }))
+      .toBe('None of its groups are in the static collection anymore.');
   });
 
-  it('never contains an em dash', () => {
-    expect(missingGroupMessage(dump(['a']), scope('a'))).not.toMatch(/\u2014/);
+  it('never quotes an empty name for the doc of ungrouped names', () => {
+    const reason = 'Everything it covered in the static collection has been moved into a group or deleted.';
+    expect(missingScopeReason(dump(['color/x']), scope(''))).toBe(reason);
+    expect(missingScopeReason(dump(['color/x']), { ...whole, groups: [''] })).toBe(reason);
+  });
+
+  it('never contains an em or en dash, or claims an Update was tried', () => {
+    const spec = dump(['a']);
+    for (const s of [scope('a'), scope('b'), scope(''), { ...whole, groups: ['b'] }, { ...whole, collectionId: 'x' }]) {
+      expect(missingScopeReason(spec, s)).not.toMatch(/[\u2013\u2014]|Couldn/);
+    }
+    expect(SOURCE_COMPONENT_GONE).not.toMatch(/[\u2013\u2014]|Couldn/);
   });
 });
 

@@ -217,7 +217,9 @@ open: nothing should pop up on the canvas.
 11. **Docs from the old split.** In 7.0.0, create docs for the collections
     from rows 9 and 10, then open the file in this build. A doc for one
     named group still reads in sync and updates as before. A doc for one
-    ungrouped variable reads **Source missing** and offers no **Update**.
+    ungrouped variable reads **Source missing**, offers no **Update**, and
+    says under its title that variables that are not in a group now share one
+    doc, and to create that collection's docs again, then delete this one.
     Create docs again: the packed docs appear beside the old ones, and no
     old doc is removed or overwritten.
 
@@ -588,6 +590,12 @@ record.
    for word: anatomy has the most fragile read-back rule of any slot.
 6. Delete a source component or remove a documented Foundation scope. Confirm
    **Source missing** and that Update and **Copy for AI** are not offered.
+   The row says why under its title, without opening anything: the source
+   component is no longer in this file, the collection is no longer in this
+   file, no group of that name is in the collection anymore, or, for a doc
+   that covers several groups, none of its groups are. Rename the collection
+   first and confirm the reason uses its new name. Undo the deletion, press
+   **Refresh library**, and confirm the reason goes away.
 7. Run **Copy for AI** on in-sync, update-available, and manually edited
    component rows. Each copy must say `kind: component`, `version: 5`, and
    `profile: ai`; read the live source; include saved AI guidelines when

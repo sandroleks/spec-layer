@@ -28,6 +28,9 @@ export interface LibraryEntry {
   /** '' for foundation docs, which have no source node. */
   sourceNodeId: string;
   sourceExists: boolean;
+  /** Why the source is missing, in words for the row. Set only when
+   *  `sourceExists` is false; absent from older main threads. */
+  sourceMissingReason?: string;
   selfEdited: boolean;
   storedContentHash: string;
   /** Component rows only: the EXTRACTOR_VERSION that produced this doc. Absent

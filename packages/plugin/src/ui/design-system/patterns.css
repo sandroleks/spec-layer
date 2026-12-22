@@ -1134,6 +1134,18 @@
   color: var(--sl-color-danger);
 }
 
+/* Why the source is missing, under the title it explains: the row inset plus
+   the icon column and gap of .sl-library-jump. Always shown, since the row
+   offers no Update to ask. */
+.sl-library-missing-reason {
+  /* Takes back slack under the title, which the summary's height centres. */
+  margin: calc(-1 * var(--sl-space-8)) 0 0;
+  padding: 0 var(--sl-space-14) var(--sl-space-10) calc(var(--sl-space-14) + 22px + var(--sl-space-4));
+  color: var(--sl-color-text-muted);
+  font-size: var(--sl-font-size-support);
+  line-height: var(--sl-line-height-reading);
+}
+
 .sl-library-status.is-pending,
 .sl-library-status.is-unavailable {
   color: var(--sl-color-text-quiet);

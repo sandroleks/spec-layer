@@ -270,6 +270,17 @@ describe('buildLibraryRow capabilities', () => {
     });
   });
 
+  it('carries the reason on a source-missing row and still offers no Update', () => {
+    const row = buildLibraryRow(entry({ sourceExists: false, sourceMissingReason: 'It is gone.' }), { now: NOW });
+    expect(row.missingReason).toBe('It is gone.');
+    expect(row.canUpdate).toBe(false);
+  });
+
+  it('has no reason when an older main thread sent none, or when the source exists', () => {
+    expect(buildLibraryRow(entry({ sourceExists: false }), { now: NOW }).missingReason).toBeNull();
+    expect(buildLibraryRow(entry({ sourceMissingReason: 'Stale.' }), { now: NOW }).missingReason).toBeNull();
+  });
+
   it('blocks Update while drift is pending or unavailable', () => {
     const pending = buildLibraryRow(entry(), { now: NOW });
     const unavailable = buildLibraryRow(entry(), {

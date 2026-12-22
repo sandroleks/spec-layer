@@ -31,7 +31,7 @@ import {
 import {
   DOC_LINK_KEY, DOC_REGISTRY_KEY, DOC_PROSE_KEY, DOC_BASELINE_KEY,
   parseDocLink, serializeDocLink, parseRegistry, serializeRegistry, addDoc, removeDoc, pruneRegistry,
-  textContentHash, isFoundationLink, foundationScopeKey, retargetScope, missingGroupMessage,
+  textContentHash, isFoundationLink, foundationScopeKey, retargetScope, missingScopeReason, SOURCE_COMPONENT_GONE,
   serializeProse, parseProse, mergeFoundationGroupDescriptions,
   serializeBaseline, baselineFor,
   type DocLinkData, type FoundationDocLink, type DocRegistry, type DocBaseline,
@@ -1295,16 +1295,9 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
 
         const content = unitContent(spec, scope);
         if (!content) {
-          // Say which: the collection is gone, or nothing matches the doc's
-          // group anymore. A const, since narrowing a `let` does not reach the
-          // `.some` closure.
-          const scopedCollectionId = scope.target === 'collection' ? scope.collectionId : null;
-          const collectionGone = scopedCollectionId !== null
-            && !spec.collections.some((c) => c.id === scopedCollectionId);
+          // The reason a refreshed Library row shows, after what just failed.
           reply = { type: 'docSourceError', docId: msg.docId,
-            message: collectionGone
-              ? 'Couldn’t update this doc. Its collection is no longer in this file.'
-              : missingGroupMessage(spec, scope) };
+            message: `Couldn’t update this doc. ${missingScopeReason(spec, scope)}` };
           break;
         }
 
@@ -1616,7 +1609,7 @@ const handleUiMessage = async (raw: unknown): Promise<void> => {
         }
         const src = await figma.getNodeByIdAsync(data.sourceNodeId);
         if (!src || (src.type !== 'COMPONENT' && src.type !== 'COMPONENT_SET')) {
-          figma.ui.postMessage({ type: 'docSourceError', docId: msg.docId, message: 'This doc’s source component is no longer in this file, so it can’t be updated or copied.' } as MainToUi);
+          figma.ui.postMessage({ type: 'docSourceError', docId: msg.docId, message: SOURCE_COMPONENT_GONE } as MainToUi);
           break;
         }
         const selfEdited = textContentHash(collectGeneratedLane(section)) !== data.selfHash;

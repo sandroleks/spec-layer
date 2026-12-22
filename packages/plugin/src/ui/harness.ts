@@ -26,6 +26,7 @@ import type {
   LicenseState,
   PluginView,
 } from './viewModel/contracts';
+import { SOURCE_COMPONENT_GONE } from '../docLink';
 import type { LibraryEntry } from '../messages';
 import type { WritingGap } from '../writingGaps';
 import type { GroupId, SectionId } from './docModel';
@@ -632,6 +633,20 @@ if (view === 'library') {
       index < 3 ? 'drifted' : index < 3 + rebuildRows ? 'staleVersion' : 'inSync',
     ]),
   );
+  // `?missing=1` orphans three rows: a deleted component, an old one-variable
+  // doc, and one whose main thread sent no reason.
+  if (param('missing', '0') === '1') {
+    const reasons = [
+      SOURCE_COMPONENT_GONE,
+      'Variables that are not in a group now share one doc. Create the static docs again, then delete this one.',
+      undefined,
+    ];
+    reasons.forEach((reason, index) => {
+      Object.assign(LIBRARY_ENTRIES[index + 3], {
+        sourceExists: false, ...(reason ? { sourceMissingReason: reason } : {}),
+      });
+    });
+  }
   let libraryFilter: LibraryFilter = param('filter', 'all') as LibraryFilter;
   // The shape componentChangeGroups returns, including a two-line item.
   const changes = new Map<string, LibraryChangeResult>([

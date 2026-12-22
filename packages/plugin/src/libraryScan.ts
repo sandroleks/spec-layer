@@ -12,6 +12,7 @@ import {
 import type { LibraryEntry, MainToUi } from './messages';
 import {
   DOC_LINK_KEY, parseDocLink, isFoundationLink, retargetScope, textContentHash,
+  missingScopeReason, SOURCE_COMPONENT_GONE,
 } from './docLink';
 import { collectGeneratedText, type ProseNodeLike } from './canvasProse';
 import { scopeIconKind } from './foundationIcon';
@@ -98,6 +99,7 @@ export async function scanLibrary(
           generatedAt: data.generatedAt,
           sourceNodeId: '',
           sourceExists,
+          ...(spec && !sourceExists ? { sourceMissingReason: missingScopeReason(spec, scope) } : {}),
           selfEdited,
           storedContentHash: data.contentHash,
           currentContentHash,
@@ -123,6 +125,7 @@ export async function scanLibrary(
         generatedAt: data.generatedAt,
         sourceNodeId: data.sourceNodeId,
         sourceExists: source.exists,
+        ...(source.exists ? {} : { sourceMissingReason: SOURCE_COMPONENT_GONE }),
         selfEdited,
         storedContentHash: data.contentHash,
         extractorVersion: data.extractorVersion,
