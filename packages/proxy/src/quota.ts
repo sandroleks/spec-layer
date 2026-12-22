@@ -95,6 +95,8 @@ export interface CommitOptions {
    * just written). Explicit, because a write that outlived its lock no longer holds it.
    */
   head?: { lock: string; at: number };
+  /** False counts the commit and forgets its body, so a retry runs again. */
+  replay?: boolean;
 }
 
 export interface ReleaseOptions {
@@ -278,11 +280,15 @@ export class QuotaEngine {
     this.settle(cacheKey);
     if (opts.create === true && !replayed) this.s.libraries += 1;
     if (opts.head) this.s.heads[opts.head.lock] = { at: opts.head.at, recordedAt: now };
-    this.s.responses[cacheKey] = { at: now };
-    // A stale entry for this same key, pruned just above, must not make the
-    // store delete the body this commit is about to write.
-    this.evicted = this.evicted.filter((k) => k !== cacheKey);
-    this.capResponses();
+    if (opts.replay === false) {
+      this.forgetResponse(cacheKey);
+    } else {
+      this.s.responses[cacheKey] = { at: now };
+      // A stale entry for this same key, pruned just above, must not make the
+      // store delete the body this commit is about to write.
+      this.evicted = this.evicted.filter((k) => k !== cacheKey);
+      this.capResponses();
+    }
     const mk = monthKey(now);
     this.s.months[mk] = (this.s.months[mk] ?? 0) + 1;
   }

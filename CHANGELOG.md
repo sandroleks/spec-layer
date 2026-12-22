@@ -138,6 +138,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Newer models write the AI prose.** Pro moves from Claude Sonnet 5.5 to
+  Claude Sonnet 5.6, and the free plan from Claude Haiku 4.5 to Claude Haiku
+  5.5. Both run at low effort, and the proxy gives each request 2,000 more
+  output tokens than the plugin asked for, since thinking counts against that
+  limit. Free component drafts also get one more line of instructions, without
+  which Haiku 5.5 often left the State property undescribed. The change is in the proxy alone, so plugin 6.0.0 and later get it
+  without an update; 5.1.0 names Haiku 4.5 itself and keeps it.
 - **The plugin names its build on every request to Spec Layer.** An
   `X-Plugin-Version` header carries the stamped version on AI writing,
   quota, license, publish, pull-key rotation and version history requests,
@@ -169,6 +176,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **A cut-off or declined AI answer is no longer repeated for a day.** The
+  proxy stored every answer Anthropic returned and replayed it to a retry for
+  24 hours, including one the plugin could not use. It now stores only a whole
+  answer, so a retry asks the model again. Each try still counts as a
+  generation.
 - **Pro takes a license key from Spec Layer's own store only.** The proxy
   accepted any active Lemon Squeezy key, because the License API answers for
   every store's keys and nothing looked at which store sold it. Validating,

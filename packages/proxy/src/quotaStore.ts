@@ -72,7 +72,7 @@ export class QuotaStore {
   async commit(tier: Tier, cacheKey: string, body: string, now: number, opts?: CommitOptions): Promise<QuotaSnapshot> {
     const engine = await this.load(now);
     engine.commit(cacheKey, now, opts);
-    await this.storage.put(responseKey(cacheKey), body);
+    if (opts?.replay !== false) await this.storage.put(responseKey(cacheKey), body);
     await this.save(engine);
     return engine.snapshot(tier, now);
   }

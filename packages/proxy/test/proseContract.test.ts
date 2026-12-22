@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateProseBody, parseProseCacheKey, upstreamRequest } from '../src/handlers';
+import { validateProseBody, parseProseCacheKey, upstreamRequest, THINKING_ROOM, FREE_COMPONENT_NOTE } from '../src/handlers';
 import {
   groupProseRequest, groupCacheKey, proseCacheKey, proseRequest, contentHash,
   PROSE_SYSTEM_PROMPT, PROSE_MAX_TOKENS, proseFewShot, FOUNDATION_SYSTEM_PROMPT,
@@ -211,9 +211,18 @@ describe('parseProseCacheKey', () => {
 
 describe('upstreamRequest', () => {
   const request = { max_tokens: PROSE_MAX_TOKENS, system: PROSE_SYSTEM_PROMPT, messages: [] };
-  it('assigns Sonnet 5.5 with low effort to pro and Haiku 4.5 with nothing extra to free', () => {
-    expect(upstreamRequest(request, 'pro', false)).toEqual({ ...request, model: 'claude-sonnet-5-5', output_config: { effort: 'low' } });
-    expect(upstreamRequest(request, 'free', false)).toEqual({ ...request, model: 'claude-haiku-4-5' });
+  it('assigns Sonnet 5.6 to pro and Haiku 5.5 to free, both at low effort with room to think', () => {
+    const more = { output_config: { effort: 'low' }, max_tokens: PROSE_MAX_TOKENS + THINKING_ROOM };
+    expect(upstreamRequest(request, 'pro', false)).toEqual({ ...request, ...more, model: 'claude-sonnet-5-6' });
+    expect(upstreamRequest(request, 'free', false)).toEqual({
+      ...request, ...more, model: 'claude-haiku-5-5', system: `${PROSE_SYSTEM_PROMPT}\n\n${FREE_COMPONENT_NOTE}`,
+    });
+  });
+  it('adds the property note to the free component prompt only', () => {
+    for (const system of [FOUNDATION_SYSTEM_PROMPT, DESCRIPTION_SYSTEM_PROMPT]) {
+      expect(upstreamRequest({ ...request, system }, 'free', false).system).toBe(system);
+    }
+    expect(upstreamRequest(request, 'pro', false).system).toBe(PROSE_SYSTEM_PROMPT);
   });
   it('never adds a thinking field', () => {
     expect('thinking' in upstreamRequest(request, 'pro', false)).toBe(false);

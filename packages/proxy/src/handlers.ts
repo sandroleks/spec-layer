@@ -95,10 +95,16 @@ const BODY_FIELDS = new Set(['cacheKey', 'request']);
 const REQUEST_FIELDS = new Set(['model', 'max_tokens', 'system', 'messages']);
 
 /** The model each proved tier writes with. The plugin never names one. */
-export const MODEL_BY_TIER: Record<Tier, string> = { pro: 'claude-sonnet-5-5', free: 'claude-haiku-4-5' };
-/** Sonnet 5.5 bills adaptive thinking as output, so low effort keeps it small.
- *  Haiku 4.5 rejects `output_config.effort`, so free sends none. */
-export const PRO_OUTPUT_CONFIG = { effort: 'low' } as const;
+export const MODEL_BY_TIER: Record<Tier, string> = { pro: 'claude-sonnet-5-6', free: 'claude-haiku-5-5' };
+/** Both think before they answer and bill it as output; low effort keeps it small. */
+export const OUTPUT_CONFIG = { effort: 'low' } as const;
+/** Added to the client's `max_tokens`, which thinking counts against. A draft
+ *  cut off by it is lost whole; tokens nobody uses cost nothing. */
+export const THINKING_ROOM = 2_000;
+/** Haiku 5.5 tends to skip the state axis in `properties`, or to list its values
+ *  there, which the plugin's validator drops. Measured on 2026-12-22: 9 of 15
+ *  drafts lost a row without this line in the system prompt, 4 of 30 with it. */
+export const FREE_COMPONENT_NOTE = 'In "properties", write one entry for every axis under Options, one for the axis under State axis, and one for every line under Properties. Name each entry after the axis itself, such as State, never after one of its values.';
 
 /** Below `RESERVATION_TTL_MS`: a call outliving its reservation would let a retry be charged twice. */
 export const UPSTREAM_TIMEOUT_MS = 150_000;
@@ -141,10 +147,26 @@ export function parseProseCacheKey(key: string): ProseKeyInfo | null {
   return { version, kind, tier };
 }
 
-/** The client's request plus what only the server decides; a legacy request names its own model. */
+/** The client's request plus what only the server decides. A legacy request
+ *  names its own model and keeps it: 5.1.0 reads the first content block, where
+ *  a newer model puts its thinking. */
 export function upstreamRequest(request: Record<string, unknown>, tier: Tier, legacy: boolean): Record<string, unknown> {
   if (legacy) return request;
-  return { ...request, model: MODEL_BY_TIER[tier], ...(tier === 'pro' ? { output_config: PRO_OUTPUT_CONFIG } : {}) };
+  const noted = tier === 'free' && request.system === PROSE_SYSTEM_PROMPT;
+  return {
+    ...request, model: MODEL_BY_TIER[tier], output_config: OUTPUT_CONFIG,
+    max_tokens: (request.max_tokens as number) + THINKING_ROOM,
+    ...(noted ? { system: `${PROSE_SYSTEM_PROMPT}\n\n${FREE_COMPONENT_NOTE}` } : {}),
+  };
+}
+
+/** Why an Anthropic answer ended: `end_turn` is a whole one. A cut-off or
+ *  declined one is a 200 as well. */
+function stopReason(text: string): string {
+  try {
+    const reason = (JSON.parse(text) as { stop_reason?: unknown } | null)?.stop_reason;
+    return typeof reason === 'string' ? reason : 'none';
+  } catch { return 'unreadable'; }
 }
 
 function hasOnlyFields(value: Record<string, unknown>, fields: Set<string>): boolean {
@@ -390,6 +412,11 @@ export async function handleProse(req: Request, deps: HandlerDeps): Promise<Resp
   }
   // Anthropic has answered: one billed generation, whatever the commit does.
   deps.record({ count: 1 });
+  // Only a whole answer is worth replaying. The client cannot use any other, so
+  // its retry has to reach the model, not the same failure for 24 hours.
+  const reason = stopReason(text);
+  const whole = reason === 'end_turn';
+  if (!whole) deps.log('upstream_incomplete', { tier, stopReason: reason });
   // Anthropic has answered and billed, so a failed commit must not turn the
   // answer into a 500 and leave the reservation answering 409 for its whole
   // lifetime. The answer goes back uncounted and without quota headers (the
@@ -397,7 +424,7 @@ export async function handleProse(req: Request, deps: HandlerDeps): Promise<Resp
   // is logged for the review queue.
   let s: QuotaSnapshot;
   try {
-    s = await quota.commit(tier, cacheKey, text);
+    s = await quota.commit(tier, cacheKey, text, whole ? {} : { replay: false });
   } catch (err) {
     deps.log('quota_commit_failed', { tier, message: err instanceof Error ? err.message : String(err) });
     try {
