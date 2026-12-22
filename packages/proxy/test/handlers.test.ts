@@ -70,7 +70,7 @@ function deps(overrides: Partial<Parameters<typeof handleProse>[1]> = {}) {
   // Declared as the two-argument call the handler makes, so `mock.calls[0]`
   // is a `[string, RequestInit]` tuple and the assertions below need no cast.
   const anthropic = vi.fn<(input: string, init: RequestInit) => Promise<Response>>(
-    async () => new Response(JSON.stringify({ id: 'msg_1', content: [{ type: 'text', text: 'ok' }] }), { status: 200 }),
+    async () => new Response(JSON.stringify({ id: 'msg_1', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }), { status: 200 }),
   );
   return {
     salt: 'salt',
@@ -133,22 +133,22 @@ describe('handleProse', () => {
     expect((init.headers as Record<string, string>)['x-api-key']).toBe('sk-ant-test');
   });
 
-  it('forwards the free request with Haiku 4.5 and no output_config', async () => {
+  it('forwards the free request with Haiku 5.5 at low effort', async () => {
     const d = deps();
     await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), d);
     const sent = JSON.parse(String(d._anthropic.mock.calls[0][1].body)) as Record<string, unknown>;
-    expect(sent.model).toBe('claude-haiku-4-5');
-    expect(sent.output_config).toBeUndefined();
+    expect(sent.model).toBe('claude-haiku-5-5');
+    expect(sent.output_config).toEqual({ effort: 'low' });
     expect(sent.thinking).toBeUndefined();
   });
 
-  it('forwards the pro request with Sonnet 5.5 at low effort', async () => {
+  it('forwards the pro request with Sonnet 5.6 at low effort', async () => {
     const d = deps();
     await d.licenseCache.put(`lic:${sha256(`${UUID_KEY}:inst-1`)}`, JSON.stringify({ status: 'active', validatedAt: Date.parse('2026-07-01T00:00:00Z') }));
     const res = await handleProse(proseReq(PRO_BODY, { Authorization: `Bearer ${UUID_KEY}:inst-1` }), d);
     expect(res.status).toBe(200);
     const sent = JSON.parse(String(d._anthropic.mock.calls[0][1].body)) as Record<string, unknown>;
-    expect(sent.model).toBe('claude-sonnet-5-5');
+    expect(sent.model).toBe('claude-sonnet-5-6');
     expect(sent.output_config).toEqual({ effort: 'low' });
   });
 
@@ -184,7 +184,37 @@ describe('handleProse', () => {
     const res = await handleProse(proseReq(LEGACY_BODY, { 'X-Figma-User': 'u1' }), d);
     expect(res.status).toBe(200);
     const sent = JSON.parse(String(d._anthropic.mock.calls[0][1].body)) as Record<string, unknown>;
-    expect(sent.model).toBe('claude-haiku-4-5');
+    // 5.1.0 reads content[0], which a newer Haiku fills with a thinking block.
+    expect(sent).toEqual(LEGACY_BODY.request);
+  });
+
+  it.each([
+    ['cut off', { stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"overview":' }] }],
+    ['declined', { stop_reason: 'refusal', content: [] }],
+    ['unreadable', 'not json'],
+  ])('counts an answer that was %s, and asks again on a retry instead of replaying it', async (_, answer) => {
+    const d = deps();
+    d._anthropic.mockImplementationOnce(async () => new Response(typeof answer === 'string' ? answer : JSON.stringify(answer), { status: 200 }));
+    const first = await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), d);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('X-Quota-Used')).toBe('1');
+
+    const retry = await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), d);
+    expect(d._anthropic).toHaveBeenCalledTimes(2);
+    expect(retry.headers.get('X-Quota-Used')).toBe('2');
+
+    // The complete answer is the one kept.
+    await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), d);
+    expect(d._anthropic).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs why an answer was not complete, and nothing it said', async () => {
+    const d = deps();
+    d._anthropic.mockImplementationOnce(async () => new Response(JSON.stringify({ stop_reason: 'refusal', content: [{ type: 'text', text: 'secret words' }] }), { status: 200 }));
+    const log = vi.fn();
+    await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), { ...d, log });
+    expect(log).toHaveBeenCalledWith('upstream_incomplete', { tier: 'free', stopReason: 'refusal' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret words');
   });
 
   it('replays the cached response on retry without a second upstream call', async () => {
@@ -266,7 +296,7 @@ describe('handleProse', () => {
     };
     const res = await handleProse(proseReq(GOOD_BODY, { 'X-Figma-User': 'u1' }), d);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id: 'msg_1', content: [{ type: 'text', text: 'ok' }] });
+    expect(await res.json()).toEqual({ id: 'msg_1', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] });
     expect(res.headers.get('X-Quota-Used')).toBeNull();
     expect(d.log).toHaveBeenCalledWith('quota_commit_failed', { tier: 'free', message: 'storage reset' });
     // Released, not left pending: the retry generates instead of answering 409.

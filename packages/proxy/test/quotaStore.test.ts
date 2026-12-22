@@ -129,6 +129,24 @@ describe('QuotaStore', () => {
     expect(writes[writes.length - 1]).toBe(ENGINE_KEY); // the counter record is written last
   });
 
+  it('counts a commit that asks for no replay, and keeps nothing of it', async () => {
+    const storage = new MemDoStorage();
+    const store = new QuotaStore(storage, QUOTA_PROFILES.ai);
+    const snap = await store.commit('free', 'k', '{"v":1}', T0, { replay: false });
+    expect(snap.used).toBe(1);
+    expect(storage.map.has(responseKey('k'))).toBe(false);
+    expect((await store.reserve('free', 'k', T0 + 60_000)).kind).toBe('proceed');
+  });
+
+  it('drops the body a key already had when a commit asks for no replay', async () => {
+    const storage = new MemDoStorage();
+    const store = new QuotaStore(storage, QUOTA_PROFILES.ai);
+    await store.commit('free', 'k', '{"v":1}', T0);
+    await store.commit('free', 'k', '{"v":2}', T0 + 60_000, { replay: false });
+    expect(storage.map.has(responseKey('k'))).toBe(false);
+    expect((await store.reserve('free', 'k', T0 + 120_000)).kind).toBe('proceed');
+  });
+
   it('a commit that prunes a stale entry for its own key keeps the body it writes', async () => {
     const storage = new MemDoStorage();
     const store = new QuotaStore(storage, QUOTA_PROFILES.ai);

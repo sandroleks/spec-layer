@@ -30,20 +30,27 @@ carries the shipped few-shot messages, one `cache_control` breakpoint on the
 exemplar answer, and supported base64 image blocks; the group and
 description contracts are one user message with no image. The request names
 no model: the proxy assigns
-`claude-sonnet-5-5` with `output_config.effort: low` to a proved Pro license and
-`claude-haiku-4-5` to a Figma identity, and rejects a body that names one. The
-cache key names the tier the client believes it has (`pro` or `free`); a key
+`claude-sonnet-5-6` to a proved Pro license and `claude-haiku-5-5` to a Figma
+identity, both with `output_config.effort: low` and 2,000 more `max_tokens`
+than the client asked for, because thinking counts against that limit. The free
+component request also gets one more line in its system prompt
+(`FREE_COMPONENT_NOTE`), because Haiku 5.5 otherwise tends to leave the state
+axis out of `properties`. It rejects a body that names a model. The cache key names the tier the client believes it has (`pro` or `free`); a key
 whose tier disagrees with the proof is rejected with `400 tier mismatch` before
 any quota is reserved, so a Haiku draft is never replayed to a Pro user.
 
 The 5.1.0 plugin's contract (`prose:v8:` and `prose:v1:groups:` keys naming
 `claude-haiku-4-5`, the v8 prompt bytes) stays accepted after the 6.0.0
 release, because installed 5.1.0 plugins keep sending it until their users
-update. Remove that branch only once 5.1.0 traffic has stopped.
+update. It keeps Haiku 4.5 too: 5.1.0 reads the first content block, where a
+newer model puts its thinking. Remove that branch only once 5.1.0 traffic has stopped.
 
 Caller-defined Anthropic options, remote image URLs, extra fields, and bodies
 above 7 MB are rejected. The `cacheKey` doubles as the idempotency key: a retry
 replays the stored response without a second upstream call or quota decrement.
+Only a whole answer (`stop_reason: end_turn`) is stored. One that was cut off or
+declined is returned and counted, logged as `upstream_incomplete` with its stop
+reason, and a retry asks the model again.
 
 Success: the Anthropic response JSON plus headers `X-Tier`,
 `X-Quota-Used`, `X-Quota-Limit` (`unlimited` for pro), `X-Quota-Remaining`,
