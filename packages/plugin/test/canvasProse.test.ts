@@ -484,3 +484,32 @@ describe('collectGeneratedText', () => {
     expect(PLACEHOLDER_TAG_KEY).toBe('specLayerPlaceholderTag');
   });
 });
+
+describe('a doc built by 5.x', () => {
+  const at = (data: Record<string, string>, over: Partial<ProseNodeLike>): ProseNodeLike => ({
+    type: 'FRAME', getPluginData: (key) => data[key] ?? '', ...over,
+  });
+  const line = (characters: string, kind = 'bullet'): ProseNodeLike => at({ [LINE_KEY]: kind }, { type: 'TEXT', characters });
+  const row = (words: string): ProseNodeLike => at({}, { children: [at({}, { type: 'TEXT', characters: '•' }), at({}, { type: 'TEXT', characters: words })] });
+  const slot = (name: string, children: ProseNodeLike[]): ProseNodeLike => at({ [SLOT_KEY]: name }, { children });
+
+  it('has its own writing slots read into the sections that replaced them', () => {
+    const read = readCanvasProse(at({}, { type: 'SECTION', children: [
+      slot('accessibility', [line('Name it with a label.')]),
+      slot('interactions', [line('Keyboard', 'heading'), line('Space: toggles the box.'), line('Ask Ana about arrows.'), line('Pointer', 'heading'), line('Click anywhere on the row.')]),
+      slot('contentConsiderations', [line('Keep labels short.')]),
+      slot('dos', [row('Pair it with a label.')]),
+      slot('donts', [row('Hide the label.')]),
+      slot('variantsSummary', [line('Two sizes.', 'paragraph'), at({ [LINE_KEY]: 'bullet' }, { children: [at({}, { type: 'TEXT', characters: '**Small**: for dense rows.' })] })]),
+    ] }));
+    expect(read).toMatchObject({
+      semantics: ['Name it with a label.'],
+      keyboard: [{ keys: ['Space'], action: expect.stringMatching(/toggles the box/i) }],
+      pointer: ['Ask Ana about arrows.', 'Click anywhere on the row.'],
+      content: ['Keep labels short.'],
+      guidelines: [{ do: { rule: 'Pair it with a label.' }, dont: { rule: 'Hide the label.' } }],
+      variantsIntro: 'Two sizes.',
+      variantsGuide: [{ name: 'Small', guidance: 'for dense rows.' }],
+    });
+  });
+});

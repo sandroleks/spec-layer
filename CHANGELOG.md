@@ -169,6 +169,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Update docs on the Component screen keeps what you wrote.** It drew the
+  doc from the AI draft alone, so text typed over a placeholder, a rewritten
+  AI line, and AI text built while AI writing was on all went back to
+  placeholders or fresh AI text, with no warning. It now reads the doc first.
+  Text a person typed or changed stays and is never asked of the model; AI
+  text nobody touched is still refreshed; clearing a section hands it back to
+  AI; and when AI writing is off or fails, the text the doc had stays. Hand
+  edits to generated content get the same confirmation the Library's Update
+  shows. If the doc cannot be read, nothing is changed. The doc's link records
+  what each writing section read as when it was drawn (`drawnProse`) and which
+  ones hold a person's words (`personKeys`), so later builds of either kind
+  know, and a Library Rebuild no longer replaces a keyboard table someone
+  corrected. A doc built before this has no such record: its words are
+  compared with its stored text, once.
+- **A component doc that changes while it is being rebuilt is left alone.**
+  Words typed during the AI call, or while a dialog was open, were lost with
+  the old doc. It is checked again just before it is replaced, and if it
+  changed the build stops, says so, and changes nothing. On the Component
+  screen a retry spends no second AI use.
+- **What you put in a doc's Section survives a rebuild.** Every rebuild draws
+  a new Section and deletes the old one, and a picture, a note, or the source
+  component itself went with it. Anything Spec Layer did not draw now moves to
+  the new Section, layers dropped on a generated frame included. An item
+  beside or over the frames keeps its place. One that sat in a frame's layout,
+  or that the grown doc would cover, goes below the doc, and the Section grows
+  to fit. So do words typed into half of a placeholder, such as a keyboard
+  action with no keys, which no section could hold. If a move fails, everything goes back and the old doc stays. A note
+  on or beside a doc no longer makes it read as edited. Applies to component
+  and Foundation docs. A doc built by an earlier version does not record which
+  layers were drawn. On its first rebuild, what no version ever drew is taken
+  out of its frames: photos, components, groups of shapes, and shapes other
+  than rectangles. A note added inside a frame there still counts as a hand
+  edit and is asked about; a plain rectangle or a frame is replaced. No hash
+  moves, so `EXTRACTOR_VERSION` does not.
+- **Edits in the writing sections of a 5.x doc are read again.** 6.0.0 stopped
+  reading the slots 5.x drew (accessibility, interactions, content, Dos,
+  Don'ts and the variants summary), so an edit there was lost on the first
+  Update.
+- **A lone Overview sentence is drawn once.** With no Figma description and
+  nothing else in Usage, the second rebuild printed it twice.
+- **Create docs never replaces a Section it does not own.** A detached doc
+  kept its name, and the next Create took any unlinked Section with that name
+  for the old doc and deleted it, one you made yourself included. Only a
+  Section linked to the component is replaced now. A doc from before version
+  2.1, which carries no link, is left in place and a new one is made beside
+  the component.
 - **A large collection makes a few Foundation docs, not one per group or per
   variable.** A collection or style set past 150 rows split into one doc per
   top-level group, and a name with no slash counted as a group of its own.

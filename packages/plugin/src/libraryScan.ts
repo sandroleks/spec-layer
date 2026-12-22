@@ -14,7 +14,7 @@ import {
   DOC_LINK_KEY, parseDocLink, isFoundationLink, retargetScope, textContentHash,
   missingScopeReason, SOURCE_COMPONENT_GONE,
 } from './docLink';
-import { collectGeneratedText, type ProseNodeLike } from './canvasProse';
+import { generatedText } from './keptItems';
 import { scopeIconKind } from './foundationIcon';
 import { pageOf, resolveRegistrySections, type NodeLookup } from './registryNodes';
 
@@ -73,7 +73,7 @@ export async function scanLibrary(
       if (!data) continue; // detached or foreign Section still in the index: the caller prunes it
       // Alive before branching on kind, so no valid doc is pruned.
       alive.add(docId);
-      const selfEdited = textContentHash(collectGeneratedText(section as unknown as ProseNodeLike)) !== data.selfHash;
+      const selfEdited = textContentHash(generatedText(section)) !== data.selfHash;
       const page = pageOf(section);
 
       if (isFoundationLink(data)) {

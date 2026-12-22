@@ -15,9 +15,10 @@ import type {
   FoundationScope, FoundationGuidelinesV5, YamlValue, GroupDraftInput,
 } from '@spec-layer/extractor';
 import { EXTRACTOR_VERSION, PROSE_V2_KEYS } from '@spec-layer/extractor';
-import type { UiToMain } from '../messages';
+import type { ExistingDoc, UiToMain } from '../messages';
 import type { DocConfig } from '../docLink';
 import { generateProse } from './ai';
+import type { DocOnCanvas } from './existingDoc';
 import {
   AI_CONSEQUENCE, aiFailedCopy, effectiveAuth, generationErrorCopy, isNetworkFailure,
   pluginVersion, unreachableCopy, type AiBuildKind,
@@ -210,9 +211,17 @@ export function foundationAiRequested(state: UiState, briefs: GroupDraftInput | 
   return canGenerate(state) && briefs !== null && briefs.collections.length > 0;
 }
 
-export function willGenerateProseFor(state: UiState, sections: Set<SectionId>): boolean {
+/** The prose keys a build may ask the model for: what its sections need, less
+ *  what a person wrote in the doc it replaces. */
+function keysToWrite(sections: Set<SectionId>, doc: ExistingDoc | null): Set<ProseV2Key> {
+  const keys = proseKeysForSections(sections);
+  for (const key of doc?.personKeys ?? []) keys.delete(key);
+  return keys;
+}
+
+export function willGenerateProseFor(state: UiState, sections: Set<SectionId>, doc: ExistingDoc | null = null): boolean {
   if (!canGenerate(state)) return false;
-  const requested = proseKeysForSections(sections);
+  const requested = keysToWrite(sections, doc);
   if (requested.size === 0) return false;
   return proseNeedsRegen(state, requested);
 }
@@ -268,10 +277,10 @@ export function noteGenerationError(state: UiState, err: unknown, kind: AiBuildK
   state.pendingAiNote = aiFailureNote(state, err, kind);
 }
 
-async function ensureProseFor(state: UiState, sections: Set<SectionId>): Promise<void> {
+async function ensureProseFor(state: UiState, sections: Set<SectionId>, doc: ExistingDoc | null): Promise<void> {
   state.pendingAiNote = '';
-  if (!willGenerateProseFor(state, sections)) return;
-  const requested = proseKeysForSections(sections);
+  if (!willGenerateProseFor(state, sections, doc)) return;
+  const requested = keysToWrite(sections, doc);
 
   // AI is an enhancement, never a blocker: on failure the frame builds without
   // the AI sections and the note goes on the result.
@@ -300,8 +309,25 @@ async function ensureProseFor(state: UiState, sections: Set<SectionId>): Promise
   } catch (err) {
     state.generatedProse = null;
     state.generatedProseKeys = null;
-    noteGenerationError(state, err);
+    noteGenerationError(state, err, doc?.prose ? 'update' : 'component');
   }
+}
+
+/**
+ * The prose a build draws when it replaces a doc: a person's words first, then
+ * the model's fresh text, then whatever the doc already said. Nothing the doc
+ * said goes missing because AI writing is off, failed, or skipped a key.
+ */
+export function proseOverDoc(doc: ExistingDoc | null, drafted: ProseV2 | null): ProseV2 | null {
+  if (!doc?.prose) return drafted;
+  const redrafted = PROSE_V2_KEYS.filter((key) => !doc.personKeys.includes(key) && hasKeyContent(drafted, key));
+  const { authored = [], ...prose } = doc.prose;
+  // A section the model wrote again is not a person's anymore.
+  const still = authored.filter((key) => !redrafted.includes(key));
+  return {
+    ...prose, ...Object.fromEntries(redrafted.map((key) => [key, drafted?.[key]])),
+    ...(still.length > 0 ? { authored: still } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -330,63 +356,93 @@ export interface BuildPresenter {
 /**
  * Build the doc frame and send it to main. On success progress keeps running
  * until docFrameDone or docFrameError comes back.
+ *
+ * When the component already has a doc this replaces it, so the build reads
+ * that doc first and draws its text over; see proseOverDoc.
  */
 export async function createDocFrame(
   state: UiState,
   selection: DocSelection,
   ui: BuildPresenter,
+  onCanvas: DocOnCanvas,
 ): Promise<void> {
   ui.clear();
 
   // The screen only offers Create once a component is on it.
   if (!ensureExtracted(state)) return;
 
+  /** End the build before main was asked to draw anything. */
+  const stop = (tell: () => void): void => {
+    ui.stopProgress();
+    tell();
+    ui.setBusy(false);
+  };
+  const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
   // Stops a double-click building two frames. docFrameDone/docFrameError
   // re-enable it, or the early failures below.
   ui.setBusy(true);
   ui.startProgress(generatingMessages(willGenerateProseFor(state, selection.sections)));
+  if (selection.sections.size === 0) {
+    stop(() => ui.error('Select at least one section.'));
+    return;
+  }
 
+  let doc: ExistingDoc | null;
   try {
-    const built = await assembleDocFor(state, selection);
-    if (!built) {
-      ui.error('Select at least one section.');
-      ui.setBusy(false);
-      ui.stopProgress();
+    const read = await readDocForBuild(state, selection.sections, onCanvas);
+    if (read === 'canceled') {
+      stop(() => ui.info('Update canceled. Your edits were kept.'));
       return;
     }
+    doc = read;
+  } catch (err) {
+    stop(() => ui.error(`Couldn’t read this component’s current docs, so nothing was changed. Try again. (${reason(err)})`));
+    return;
+  }
+
+  try {
+    const prose = proseOverDoc(doc, state.generatedProse);
+    const { model, config } = assembleDocFor(state, selection, prose);
     const baseline = specHashProjection(state.currentSpec!, { includeHidden: state.includeHidden });
     send({
       type: 'renderDocFrame',
-      model: built.model,
+      model,
       nodeId: state.currentNode!.id,
       contentHash: contentHash(baseline),
       baseline,
       extractorVersion: EXTRACTOR_VERSION,
-      config: built.config,
-      ...(state.generatedProse ? { prose: state.generatedProse } : {}),
+      config,
+      ...(prose ? { prose } : {}),
+      ...(doc ? { replaces: { docId: doc.docId, fingerprint: doc.fingerprint } } : {}),
     });
   } catch (err) {
-    ui.stopProgress();
-    const msg = err instanceof Error ? err.message : String(err);
-    ui.error(`Couldn’t create the docs. Nothing changed on the canvas. (${msg})`);
-    ui.setBusy(false);
+    stop(() => ui.error(`Couldn’t create the docs. Nothing changed on the canvas. (${reason(err)})`));
   }
 }
 
 /**
- * Write AI prose if needed, then assemble the DocFrameModel and its stored
- * config. Null when no section is checked: the caller owns how that reads and
- * the loader teardown. Assumes extraction already ran.
+ * The doc this build replaces, with the AI draft for everything a person did
+ * not write in it left on `state`. 'canceled' when they keep their edits. Main
+ * checks the doc again before replacing it, so words typed from here on stop
+ * the build instead of being lost.
  */
-async function assembleDocFor(
+async function readDocForBuild(
+  state: UiState, sections: Set<SectionId>, onCanvas: DocOnCanvas,
+): Promise<ExistingDoc | null | 'canceled'> {
+  const doc = await onCanvas.read(state.currentNode!.id);
+  if (doc?.selfEdited && !(await onCanvas.confirmEdits())) return 'canceled';
+  await ensureProseFor(state, sections, doc);
+  return doc;
+}
+
+/** The DocFrameModel and its stored config. Assumes extraction already ran. */
+function assembleDocFor(
   state: UiState,
   { sections: selected, variantIds }: DocSelection,
-): Promise<{ model: DocFrameModel; config: DocConfig } | null> {
-  await ensureProseFor(state, selected);
-
-  if (selected.size === 0) return null;
-
-  const model = buildDocModel(state.currentSpec!, state.generatedProse, selected, variantIds, {
+  prose: ProseV2 | null,
+): { model: DocFrameModel; config: DocConfig } {
+  const model = buildDocModel(state.currentSpec!, prose, selected, variantIds, {
     measureViews: state.measureViews, includeHidden: state.includeHidden,
   });
   state.lastOmitted = model.omitted;
@@ -485,6 +541,9 @@ export type DocSource = {
   /** The writing sections as read off the canvas, the stored blob filling
    *  gaps. Null when the doc has never had guidelines. */
   prose: ProseV2 | null;
+  /** The keys of `prose` a person wrote or changed; see ExistingDoc. */
+  personKeys: readonly ProseV2Key[];
+  fingerprint: string;
 };
 
 export async function updateFromSource(
@@ -519,7 +578,7 @@ export async function updateFromSource(
       extractorVersion: EXTRACTOR_VERSION,
       config: src.config,
       ...(src.prose ? { prose: src.prose } : {}),
-      docId: src.docId,
+      replaces: { docId: src.docId, fingerprint: src.fingerprint },
     });
     return true;
   } catch (err) {
@@ -543,9 +602,9 @@ function hasKeyContent(prose: ProseV2 | null, key: ProseV2Key): boolean {
   return Boolean(overview.lede?.trim()) || (overview.body?.length ?? 0) > 0;
 }
 
-/** A person typed `key` on the canvas: never asked of the model or replaced. */
-function isAuthored(prose: ProseV2 | null, key: ProseV2Key): boolean {
-  return Array.isArray(prose?.authored) && prose.authored.includes(key);
+/** A person wrote or changed `key`: never asked of the model or replaced. */
+function isPersons(prose: ProseV2 | null, personKeys: readonly ProseV2Key[], key: ProseV2Key): boolean {
+  return personKeys.includes(key) || (Array.isArray(prose?.authored) && prose.authored.includes(key));
 }
 
 /**
@@ -553,10 +612,12 @@ function isAuthored(prose: ProseV2 | null, key: ProseV2Key): boolean {
  * `keyboard`, because v1 keyboard bullets upgrade lossily. Never a key a
  * person wrote.
  */
-export function missingProseKeys(prose: ProseV2 | null, requested: ReadonlySet<ProseV2Key>): Set<ProseV2Key> {
+export function missingProseKeys(
+  prose: ProseV2 | null, requested: ReadonlySet<ProseV2Key>, personKeys: readonly ProseV2Key[] = [],
+): Set<ProseV2Key> {
   const out = new Set<ProseV2Key>();
   for (const key of requested) {
-    if (isAuthored(prose, key)) continue;
+    if (isPersons(prose, personKeys, key)) continue;
     if (key === 'keyboard' || !hasKeyContent(prose, key)) out.add(key);
   }
   return out;
@@ -564,12 +625,14 @@ export function missingProseKeys(prose: ProseV2 | null, requested: ReadonlySet<P
 
 /** Stored prose wins where it has content; the draft fills the rest and
  *  replaces keyboard, unless a person wrote it. Null when nothing is left. */
-export function mergeTopUp(stored: ProseV2 | null, generated: ProseV2 | null): ProseV2 | null {
+export function mergeTopUp(
+  stored: ProseV2 | null, generated: ProseV2 | null, personKeys: readonly ProseV2Key[] = [],
+): ProseV2 | null {
   if (!generated) return stored;
   const out: ProseV2 = { ...(stored ?? {}), v: 2 };
   for (const key of PROSE_V2_KEYS) {
     const fresh = generated[key];
-    if (fresh === undefined || isAuthored(stored, key)) continue;
+    if (fresh === undefined || isPersons(stored, personKeys, key)) continue;
     if (key === 'keyboard' || !hasKeyContent(stored, key)) {
       (out as unknown as Record<string, unknown>)[key] = fresh;
     }
@@ -609,7 +672,7 @@ export function quotaExhaustedNote(
 export async function topUpProseForRebuild(state: UiState, src: DocSource): Promise<ProseV2 | null> {
   if (!src.config.aiEnabled || !canGenerate(state)) return src.prose;
   const requested = proseKeysForSections(new Set<SectionId>(src.config.sections));
-  const missing = missingProseKeys(src.prose, requested);
+  const missing = missingProseKeys(src.prose, requested, src.personKeys);
   if (missing.size === 0) return src.prose;
   try {
     const spec = extract(src.node, { figmaFile: src.fileKey, ...(src.fileName ? { figmaFileName: src.fileName } : {}) });
@@ -620,7 +683,7 @@ export async function topUpProseForRebuild(state: UiState, src: DocSource): Prom
       missing,
       (q) => { state.quota = q; },
     );
-    return mergeTopUp(src.prose, draft?.prose ?? null);
+    return mergeTopUp(src.prose, draft?.prose ?? null, src.personKeys);
   } catch (err) {
     noteGenerationError(state, err, 'rebuild');
     return src.prose;

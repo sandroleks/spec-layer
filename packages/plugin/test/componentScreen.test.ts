@@ -1,3 +1,4 @@
+import { noDoc } from './noDoc';
 import { describe, it, expect, vi } from 'vitest';
 import { ALL_SECTIONS, type SectionId } from '../src/ui/docModel';
 import {
@@ -689,14 +690,14 @@ describe('createDocFrame', () => {
     // The screen only offers Create once a component is on it, so a toast
     // here could never be the answer to anything the user did.
     const ui = fakePresenter();
-    await createDocFrame(createState(), { sections: new Set(), variantIds: new Set() }, ui);
+    await createDocFrame(createState(), { sections: new Set(), variantIds: new Set() }, ui, noDoc);
     expect(ui.errors).toEqual([]);
     expect(ui.busy).toEqual([]);
   });
 
   it('clears prior status before deciding anything', async () => {
     const ui = fakePresenter();
-    await createDocFrame(createState(), { sections: new Set(), variantIds: new Set() }, ui);
+    await createDocFrame(createState(), { sections: new Set(), variantIds: new Set() }, ui, noDoc);
     expect(ui.clear).toHaveBeenCalled();
   });
 });

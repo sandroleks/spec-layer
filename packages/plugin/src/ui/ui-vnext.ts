@@ -155,6 +155,7 @@ import {
   type BuildPresenter,
 } from './actions';
 import { generateDescriptions, generateGroupDescriptions, resolveComponentImage } from './ai';
+import { readExistingDoc, resolveExistingDoc } from './existingDoc';
 import { WRITING_UNKNOWN_UNREAD, draftFailedNote, draftedToast, writtenToast } from './writingCopy';
 import { briefFor } from './writingBriefs';
 import type { WritingGap } from '../writingGaps';
@@ -1137,7 +1138,10 @@ function docSelection() {
 function build(): void {
   if (screen.kind === 'empty' || screen.kind === 'reading' || screen.kind === 'building') return;
   if (!beginOperation(operation)) return;
-  void createDocFrame(state, docSelection(), presenter('create')).finally(() => {
+  void createDocFrame(state, docSelection(), presenter('create'), {
+    read: readExistingDoc,
+    confirmEdits: () => confirmDialog({ title: HAND_EDIT_TITLE, body: handEditBody(false), confirmLabel: 'Update docs' }),
+  }).finally(() => {
     // Success remains busy until the main thread confirms the canvas work.
     if (screen.kind !== 'building') completeOperation();
   });
@@ -3583,6 +3587,11 @@ const handleMainMessage = (event: MessageEvent): void => {
       paint();
       return;
 
+    case 'existingDoc':
+    case 'existingDocError':
+      resolveExistingDoc(msg);
+      return;
+
     case 'selectionDoc':
       componentHasDoc.set(msg.nodeId, msg.hasDoc);
       if (view === 'component' && state.currentNode?.id === msg.nodeId) paint();
@@ -3917,6 +3926,8 @@ const handleMainMessage = (event: MessageEvent): void => {
         ...(msg.fileName ? { fileName: msg.fileName } : {}),
         config: msg.config,
         prose: msg.prose,
+        personKeys: msg.personKeys,
+        fingerprint: msg.fingerprint,
       };
       if (active.kind === 'copy') {
         // Copy only reads: no hand-edit confirm, no update, always clears the operation.

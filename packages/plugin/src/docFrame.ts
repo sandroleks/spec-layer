@@ -19,6 +19,7 @@ import {
   headingFont, radius, applyThemeToKit, nodeById,
 } from './frameKit';
 import { buildBrandHeader, HEADER_PAD_X } from './brandHeader';
+import { markGenerated } from './keptItems';
 import { buildMeasureSection } from './measureSection';
 import { buildMatrixSection } from './statesSection';
 import { resolveTokenDisplay, resetTokenResolveCaches, type TokenDisplay } from './tokenResolve';
@@ -641,11 +642,16 @@ function liftHeaderSubtitle(
 }
 
 /** Put a lifted lead back at the top of the Overview body, for the one case
- *  where no header will be drawn to carry it. */
-function inlineSubtitle(sections: SectionBlock[], lead: string): SectionBlock[] {
-  return sections.map((s) => (s.id === 'definition' && s.kind === 'prose'
-    ? { ...s, subtitle: null, text: [lead, s.text].filter(Boolean).join('\n\n') }
-    : s));
+ *  where no header will be drawn to carry it. An AI lead stays its own tagged
+ *  paragraph: joined to the body it read back as body, and the next build drew
+ *  the sentence twice. */
+function inlineSubtitle(sections: SectionBlock[], lead: string, source: 'ai' | 'description' | null): SectionBlock[] {
+  return sections.map((s) => {
+    if (s.id !== 'definition' || s.kind !== 'prose') return s;
+    return source === 'ai' && !s.lede
+      ? { ...s, subtitle: null, lede: lead }
+      : { ...s, subtitle: null, text: [lead, s.text].filter(Boolean).join('\n\n') };
+  });
 }
 
 /** Build the doc Section (Usage, Specifications and Accessibility frames side
@@ -673,7 +679,7 @@ export async function buildDocFrames(
   // Lifting the lead must never remove the Usage header that carries it: if
   // the lift empties the Usage group, the words go back into the Overview.
   if (subtitle !== null && !groups.some((g) => g.id === 'usage')) {
-    groups = groupSections(inlineSubtitle(model.sections, subtitle));
+    groups = groupSections(inlineSubtitle(model.sections, subtitle, subtitleSource));
     subtitle = null;
     subtitleSource = null;
   }
@@ -708,6 +714,7 @@ export async function buildDocFrames(
     let maxH = 0;
     for (const frame of frames) {
       section.appendChild(frame);
+      markGenerated(frame);
       frame.x = cursorX;
       frame.y = PAD;
       cursorX += frame.width + GAP;

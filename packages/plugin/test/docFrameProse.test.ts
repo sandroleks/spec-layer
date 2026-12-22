@@ -8,7 +8,7 @@ import { parseProse, serializeProse } from '../src/docLink';
 import { emptyBrandTheme, resolveTheme } from '../src/brandColors';
 import { palette, solidFill } from '../src/frameKit';
 import {
-  readCanvasProse, mergeProse, collectGeneratedText, SLOT_KEY, type ProseNodeLike,
+  readCanvasProse, mergeProse, personKeys, drawnProse, collectGeneratedText, SLOT_KEY, type ProseNodeLike,
 } from '../src/canvasProse';
 
 const ident = (name: string): RefIdentity => ({ id: `VariableID:${name}`, name, kind: 'variable', remote: false });
@@ -72,6 +72,48 @@ function findSlot(root: ProseNodeLike, slot: string): ProseNodeLike | null {
 describe('docFrame', () => {
   beforeEach(() => installFakeFigma());
   afterEach(() => uninstallFakeFigma());
+
+  it.each([
+    ['plain', prose],
+    ['marked up', { ...prose, guidelines: [{ do: { rule: 'Set `type`.', reason: 'It **must** submit.' }, dont: null }] }],
+    ['two sentences long', { ...prose, overview: { lede: 'It selects options. It sits in a form.', body: ['More.'] } }],
+    ['cased another way', { ...prose, anatomyParts: [{ name: 'label', role: 'Names the option.' }] }],
+  ] as [string, ProseV2][])('calls nothing a person’s in an older doc nobody touched whose text is %s', async (_, stored) => {
+    for (const s of [spec, undescribed]) {
+      expect(personKeys(readCanvasProse(asNode(await buildFrom(s, stored))), undefined, stored)).toEqual([]);
+    }
+  });
+
+  it('calls a slot a person’s once its words change, and only that slot', async () => {
+    const section = await build(prose);
+    const edit = (from: string, to: string): void => {
+      for (const frame of section.children as FakeFrame[]) { const t = frame.findText(from); if (t) t.characters = to; }
+    };
+    edit('Label: Names the option.', 'Label: Says what the option is.');
+    edit('Several options apply.', 'More than one option applies.');
+    const canvas = readCanvasProse(asNode(section));
+    expect(personKeys(canvas, undefined, prose)).toEqual(['whenToUse', 'anatomyParts']);
+    expect(personKeys(canvas, drawnProse(readCanvasProse(asNode(await build(prose)))), null)).toEqual(['whenToUse', 'anatomyParts']);
+  });
+
+  it('reads an anatomy line rewritten without its "name:" lead-in as the role', async () => {
+    const section = await build(prose);
+    const text = (section.children as FakeFrame[]).map((f) => f.findText('Label: Names the option.')).find(Boolean);
+    text!.characters = 'Says what you are choosing';
+    expect(readCanvasProse(asNode(section)).anatomyParts).toEqual([{ name: 'Label', role: 'Says what you are choosing' }]);
+  });
+
+  it('calls a trimmed line a person’s in an older doc', async () => {
+    const section = await build(prose);
+    const text = (section.children as FakeFrame[]).map((f) => f.findText('Several options apply.')).find(Boolean);
+    text!.characters = 'Several options';
+    expect(personKeys(readCanvasProse(asNode(section)), undefined, prose)).toEqual(['whenToUse']);
+  });
+
+  it('calls everything shown a person’s when the stored prose is gone', async () => {
+    const canvas = readCanvasProse(asNode(await build(prose)));
+    expect(personKeys(canvas, undefined, null)).toEqual(Object.keys(prose).filter((k) => k !== 'v'));
+  });
 
   it('reads every editorial slot back from a freshly built doc', async () => {
     const read = readCanvasProse(asNode(await build(prose)));

@@ -5,6 +5,7 @@
  * stubbed `document`/`URL`) that the pure-function tests there deliberately do
  * without.
  */
+import { noDoc } from './noDoc';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ProseV2, SerializedNode } from '@spec-layer/extractor';
 
@@ -202,7 +203,7 @@ describe('createDocFrame stores the validated v2 draft', () => {
     const prose: ProseV2 = { v: 2, overview: { lede: 'A Button triggers an action.', body: [] } };
     vi.mocked(generateProse).mockResolvedValue({ prose, dropped: {} });
     const state = aiState();
-    await createDocFrame(state, selection, presenter());
+    await createDocFrame(state, selection, presenter(), noDoc);
     // No upgrade, no second validation: the extractor already did both.
     expect(state.generatedProse).toEqual(prose);
     expect(state.generatedProseKeys).toEqual(new Set(['overview']));
@@ -214,7 +215,7 @@ describe('createDocFrame stores the validated v2 draft', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(generateProse).mockResolvedValue({ prose: { v: 2 }, dropped: { keyboard: 2 } });
     const state = aiState();
-    await createDocFrame(state, selection, presenter());
+    await createDocFrame(state, selection, presenter(), noDoc);
     expect(state.generatedProse).toBeNull();
     expect(state.generatedProseKeys).toBeNull();
     // The drop count is logged, so a prompt regression is visible.
@@ -251,7 +252,7 @@ describe('createDocFrame pre-render failures land on the error banner', () => {
     state.currentNode = buttonNode();
     state.currentFileKey = 'FILE1';
     const ui = hostLikePresenter('Button');
-    await createDocFrame(state, { sections: new Set(), variantIds: new Set() }, ui);
+    await createDocFrame(state, { sections: new Set(), variantIds: new Set() }, ui, noDoc);
     // setBusy(false) follows the error and must not demote it to ready.
     expect(ui.screen()).toEqual({ kind: 'error', componentName: 'Button', message: 'Select at least one section.' });
     expect(componentStatusMarkup(ui.screen())).toContain('sl-footer-error');
@@ -265,7 +266,7 @@ describe('createDocFrame pre-render failures land on the error banner', () => {
     state.currentNode = buttonNode();
     state.currentFileKey = 'FILE1';
     const ui = hostLikePresenter('Button');
-    await createDocFrame(state, { sections: new Set(['definition' as const]), variantIds: new Set() }, ui);
+    await createDocFrame(state, { sections: new Set(['definition' as const]), variantIds: new Set() }, ui, noDoc);
     const screen = ui.screen();
     expect(screen.kind).toBe('error');
     if (screen.kind === 'error') {

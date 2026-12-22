@@ -49,7 +49,7 @@ const STORED: ProseV2 = {
 };
 
 const SRC: DocSource = {
-  docId: 'doc-1', node: NODE, fileKey: 'F1',
+  docId: 'doc-1', personKeys: [], fingerprint: 'fp', node: NODE, fileKey: 'F1',
   config: { sections: [], variantIds: [], aiEnabled: false, anatomyView: 'diagram', measureViews: [], includeHidden: false },
   prose: null,
 };

@@ -4,8 +4,9 @@
  */
 import {
   contentHash, upgradeProseV1, isProseV2, hasProseContent, normalizeAuthored,
-  type FoundationScope, type FoundationSpec, type ProseV2, type ProseDrafts, type SpecHashProjection, type FoundationUnitContent,
+  type FoundationScope, type FoundationSpec, type ProseV2, type ProseV2Key, type ProseDrafts, type SpecHashProjection, type FoundationUnitContent,
 } from '@spec-layer/extractor';
+import type { DrawnProse } from './canvasProse';
 import { KNOWN_SECTION_IDS, LEGACY_SECTION_IDS, type SectionId, type MeasureView } from './ui/docModel';
 
 /** pluginData key on each generated Section. */
@@ -224,6 +225,16 @@ export interface ComponentDocLink {
    * Absent on older links, which reads as unknown, never as none.
    */
   unwrittenSections?: SectionId[];
+  /**
+   * Prose keys a person has written or changed on the canvas, carried from
+   * build to build: once a rebuild stores their words, nothing else tells them
+   * from AI text. Not `prose.authored`, which says a person wrote the whole
+   * section and is exported as such.
+   */
+  personKeys?: ProseV2Key[];
+  /** What the writing sections read as right after they were drawn; see
+   *  canvasProse.ts. Absent on links from before it was recorded. */
+  drawnProse?: DrawnProse;
   /** Legacy name for extractorVersion: read, never written. Its values
    *  ('0.1'/'0.2') never equal an EXTRACTOR_VERSION, so such a doc reads as
    *  rebuild-required. */
@@ -428,11 +439,15 @@ function parseComponentLink(j: Partial<ComponentDocLink>): ComponentDocLink | nu
   const unwrittenSections = Array.isArray(j.unwrittenSections)
     ? migrateSectionIds(j.unwrittenSections)
     : undefined;
+  const { drawnProse: rawDrawn, ...rest } = j as ComponentDocLink;
+  const drawnProse = rawDrawn && typeof rawDrawn === 'object' ? rawDrawn : undefined;
   return {
-    ...(j as ComponentDocLink),
+    ...rest,
     config,
     ...(extractorVersion === undefined ? {} : { extractorVersion }),
     ...(unwrittenSections === undefined ? {} : { unwrittenSections }),
+    ...(j.personKeys === undefined ? {} : { personKeys: normalizeAuthored(j.personKeys) }),
+    ...(drawnProse ? { drawnProse } : {}),
   };
 }
 
