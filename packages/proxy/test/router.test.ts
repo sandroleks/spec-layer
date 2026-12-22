@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { sha256 } from 'js-sha256';
 import { route, MAX_INSTANCE_NAME_LENGTH } from '../src/handlers';
-import type { KVLike } from '../src/license';
+import { LS_STORE_ID, type KVLike } from '../src/license';
 import { memQuota } from './quotaHarness';
 import { SlidingWindowLimiter } from '../src/ratelimit';
 import { hashFigmaId } from '../src/identity';
@@ -77,7 +77,7 @@ describe('route', () => {
   it('GET /v1/quota meters publishing under the Figma identity when a key is not active', async () => {
     const d = baseDeps();
     d.fetcher = vi.fn(async () => new Response(
-      JSON.stringify({ valid: false, license_key: { status: 'expired' } }), { status: 200 },
+      JSON.stringify({ valid: false, license_key: { status: 'expired' }, meta: { store_id: LS_STORE_ID } }), { status: 200 },
     )) as unknown as typeof fetch;
     await d.quotaFor(`free:${hashFigmaId('u1', 'salt')}`, 'publish').commit('free', 'seed', '{}');
     const res = await route(new Request('https://p.test/v1/quota', {
@@ -96,7 +96,7 @@ describe('route', () => {
   it('POST /v1/license/activate proxies to Lemon Squeezy', async () => {
     const d = baseDeps();
     d.fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 })) as unknown as typeof fetch;
     const res = await route(new Request('https://p.test/v1/license/activate', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -111,7 +111,7 @@ describe('route', () => {
     const sent: string[] = [];
     d.fetcher = vi.fn(async (_url: string, init: RequestInit) => {
       sent.push(String(init.body));
-      return new Response(JSON.stringify({ activated: true, instance: { id: 'i1' }, license_key: { status: 'active' } }), { status: 200 });
+      return new Response(JSON.stringify({ activated: true, instance: { id: 'i1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID } }), { status: 200 });
     }) as unknown as typeof fetch;
     await route(new Request('https://p.test/v1/license/activate', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -126,7 +126,7 @@ describe('route', () => {
     const activateCalls: string[] = [];
     d.fetcher = vi.fn(async (url: string) => {
       activateCalls.push(url);
-      return new Response(JSON.stringify({ valid: true, license_key: { status: 'active' } }), { status: 200 });
+      return new Response(JSON.stringify({ valid: true, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID } }), { status: 200 });
     }) as unknown as typeof fetch;
     const res = await route(new Request('https://p.test/v1/license/activate', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -140,7 +140,7 @@ describe('route', () => {
   it('429s /v1/license/activate after 20 calls from one IP inside a minute', async () => {
     const d = baseDeps();
     d.fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 })) as unknown as typeof fetch;
     const req = () => new Request('https://proxy.test/v1/license/activate', {
       method: 'POST',
@@ -267,7 +267,7 @@ describe('route', () => {
   it('includes licenseReason in the quota body when a key is not granting pro', async () => {
     const d = baseDeps();
     d.fetcher = vi.fn(async () => new Response(
-      JSON.stringify({ valid: false, license_key: { status: 'expired' } }), { status: 200 },
+      JSON.stringify({ valid: false, license_key: { status: 'expired' }, meta: { store_id: LS_STORE_ID } }), { status: 200 },
     )) as unknown as typeof fetch;
     const res = await route(new Request('https://proxy.test/v1/quota', {
       headers: { Authorization: `Bearer ${UUID_KEY}` },
@@ -298,7 +298,7 @@ describe('route', () => {
     // turns that rethrow into a 500 instead of letting it escape as a rejection.
     const d = baseDeps();
     d.fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 })) as unknown as typeof fetch;
     d.licenseCache = {
       get: async () => null,
@@ -323,7 +323,7 @@ describe('route', () => {
     deep.stack = `Error: deep\n${'    at frame (file.ts:1:1)\n'.repeat(500)}`;
     d.licenseCache = { get: async () => null, put: async () => { throw deep; }, delete: async () => {} };
     d.fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'i1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 })) as unknown as typeof fetch;
     await route(new Request('https://proxy.test/v1/license/activate', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: UUID_KEY }),

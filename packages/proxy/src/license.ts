@@ -11,6 +11,16 @@ export const LICENSE_CACHE_KV_TTL_S = 30 * 86400;
 const LS_BASE = 'https://api.lemonsqueezy.com/v1/licenses';
 
 /**
+ * Spec Layer's own store. The License API takes no seller credential and
+ * answers for a key from any store, so the store in the answer is the only
+ * proof that a key was bought here. Public (the checkout page carries it), and
+ * a constant rather than a variable, so no deploy can go out without it. The
+ * store and not the product: a product made again would lock out everyone who
+ * bought the old one.
+ */
+export const LS_STORE_ID = 429388;
+
+/**
  * A Lemon Squeezy call that hangs is an outage, not a wait: past this it is
  * `transient`, so `checkLicense` reaches its grace window instead of holding
  * the request open until the Worker is killed.
@@ -79,7 +89,9 @@ function toResult(status: string): LicenseResult {
   return { tier: 'free', reason };
 }
 
-type RawLsData = Record<string, unknown> & { license_key?: { status?: unknown }; instance?: { id?: unknown }; deactivated?: boolean };
+type RawLsData = Record<string, unknown> & {
+  license_key?: { status?: unknown }; instance?: { id?: unknown }; meta?: { store_id?: unknown }; deactivated?: boolean;
+};
 type LsOutcome = { kind: 'verdict'; reportedStatus: string; data: RawLsData } | { kind: 'transient' };
 
 /**
@@ -87,6 +99,11 @@ type LsOutcome = { kind: 'verdict'; reportedStatus: string; data: RawLsData } | 
  * error bodies would otherwise read as 'invalid' and poison the cache for
  * 24h, so they are transient, as is a body missing this endpoint's own
  * verdict flag (each success payload lacks the other endpoints' flags).
+ *
+ * A key from another store is 'invalid' whatever its status there. A yes that
+ * names no store is transient too: it proves nothing, and calling it invalid
+ * would lock out every subscriber at once if LS changed the answer. Freeing a
+ * device is not checked, so a key let in before this can still be released.
  */
 async function callLs(path: string, body: unknown, deps: LicenseDeps, verdictKey: 'valid' | 'activated' | 'deactivated'): Promise<LsOutcome> {
   let res: Response;
@@ -106,6 +123,13 @@ async function callLs(path: string, body: unknown, deps: LicenseDeps, verdictKey
   if (res.status === 429 || res.status >= 500) return { kind: 'transient' };
   const d = data as RawLsData;
   if (typeof d?.[verdictKey] !== 'boolean') return { kind: 'transient' };
+  if (verdictKey !== 'deactivated') {
+    const store = d.meta?.store_id;
+    if (typeof store === 'number' && store !== LS_STORE_ID) {
+      return { kind: 'verdict', reportedStatus: 'invalid', data: { ...d, [verdictKey]: false } };
+    }
+    if (d[verdictKey] === true && typeof store !== 'number') return { kind: 'transient' };
+  }
   const reportedStatus = typeof d.license_key?.status === 'string' ? d.license_key.status : 'invalid';
   return { kind: 'verdict', reportedStatus, data: d };
 }

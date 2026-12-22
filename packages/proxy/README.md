@@ -416,6 +416,13 @@ DTCG clipboard really is, and
   what a row can say. The install id is random, is stored only in the
   plugin's per-user client storage, is deleted when the switch goes off, and
   is never joined to a Figma id or a license key; see "Usage events".
+- **A license key counts only when Spec Layer's own store sold it.** Lemon
+  Squeezy's License API needs no seller credential and answers for any
+  store's key, so every validate and activate answer is checked against
+  `LS_STORE_ID` in `src/license.ts`. Another store's key reads `invalid`. An
+  answer that says yes and names no store is treated as an outage, not as a
+  refusal. A Pro verdict cached before the check shipped lasts out its 24
+  hours. Moving Pro to another store means changing that constant first.
 - **Device instances are validated per request.** Every call checks the
   `key:instanceId` bearer against Lemon Squeezy; deactivating a device in the
   LS dashboard frees its slot, visible here within the 24h cache TTL.

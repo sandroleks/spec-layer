@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { sha256 } from 'js-sha256';
-import { checkLicense, activateLicense, validateLicense, deactivateLicense, LICENSE_CACHE_TTL_MS, LICENSE_GRACE_MS, LsUnreachable } from '../src/license';
+import { checkLicense, activateLicense, validateLicense, deactivateLicense, LICENSE_CACHE_TTL_MS, LICENSE_GRACE_MS, LS_STORE_ID, LsUnreachable } from '../src/license';
 
 const UUID_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
@@ -12,7 +12,7 @@ class MemKV {
 }
 
 const lsOk = (status: string, valid = status === 'active') =>
-  vi.fn(async () => new Response(JSON.stringify({ valid, license_key: { status } }), { status: 200 }));
+  vi.fn(async () => new Response(JSON.stringify({ valid, license_key: { status }, meta: { store_id: LS_STORE_ID } }), { status: 200 }));
 
 const T0 = Date.parse('2026-07-01T00:00:00Z');
 
@@ -162,10 +162,63 @@ describe('KV expiry', () => {
   });
 });
 
+describe('a key sold by another Lemon Squeezy store', () => {
+  /** The License API answers for any store's key, so `meta.store_id` is all that tells them apart. */
+  const answer = (over: Record<string, unknown>) => vi.fn(async () => new Response(JSON.stringify({
+    valid: true, activated: true, instance: { id: 'inst-1' }, license_key: { status: 'active' }, ...over,
+  }), { status: 200 })) as unknown as typeof fetch;
+  const deps = (fetcher: typeof fetch, cache = new MemKV(), now = T0) => ({ fetcher, cache, now: () => now });
+  const theirs = { meta: { store_id: LS_STORE_ID + 1 } };
+
+  it('is not Pro, and is remembered as invalid', async () => {
+    const cache = new MemKV();
+    expect(await checkLicense(UUID_KEY, 'inst-1', deps(answer(theirs), cache))).toEqual({ tier: 'free', reason: 'invalid' });
+    expect(JSON.parse([...cache.map.values()][0])).toEqual({ status: 'invalid', validatedAt: T0 });
+  });
+
+  it('stops being Pro once a verdict from before this check runs out', async () => {
+    const cache = new MemKV();
+    cache.map.set(`lic:${sha256(UUID_KEY)}`, JSON.stringify({ status: 'active', validatedAt: T0 }));
+    expect(await checkLicense(UUID_KEY, null, deps(answer(theirs), cache, T0 + LICENSE_CACHE_TTL_MS)))
+      .toEqual({ tier: 'free', reason: 'invalid' });
+  });
+
+  it('cannot be activated or validated, and never caches a Pro verdict', async () => {
+    const cache = new MemKV();
+    expect(await activateLicense(UUID_KEY, 'Figma plugin', deps(answer(theirs), cache))).toMatchObject({ valid: false, status: 'invalid' });
+    expect(await validateLicense(UUID_KEY, 'inst-1', deps(answer(theirs), cache))).toEqual({ valid: false, status: 'invalid' });
+    expect([...cache.map.values()].join()).not.toContain('active');
+  });
+
+  it('is told apart by an exact number', async () => {
+    for (const store_id of [String(LS_STORE_ID), 0, null]) {
+      expect(await checkLicense(UUID_KEY, null, deps(answer({ meta: { store_id } })))).toMatchObject({ tier: 'free' });
+    }
+  });
+
+  it('can still free its device slot', async () => {
+    expect(await deactivateLicense(UUID_KEY, 'inst-1', deps(answer({ ...theirs, deactivated: true })))).toEqual({ deactivated: true });
+  });
+
+  it('is not assumed when Lemon Squeezy leaves the store out: a paying customer keeps the grace window', async () => {
+    const cache = new MemKV();
+    cache.map.set(`lic:${sha256(UUID_KEY)}`, JSON.stringify({ status: 'active', validatedAt: T0 }));
+    const later = T0 + LICENSE_CACHE_TTL_MS;
+    expect(await checkLicense(UUID_KEY, null, deps(answer({}), cache, later))).toEqual({ tier: 'pro' });
+    expect(await checkLicense(UUID_KEY, null, deps(answer({}), new MemKV(), later))).toEqual({ tier: 'free', reason: 'unreachable' });
+    await expect(activateLicense(UUID_KEY, 'Figma plugin', deps(answer({})))).rejects.toBeInstanceOf(LsUnreachable);
+  });
+
+  it('is not confused with a key that does not exist, which has no store to report', async () => {
+    const unknown = answer({ valid: false, activated: false, license_key: null, meta: null });
+    expect(await checkLicense(UUID_KEY, null, deps(unknown))).toEqual({ tier: 'free', reason: 'invalid' });
+  });
+});
+
 describe('activateLicense', () => {
   it('activates and returns the instance id', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'inst-1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'inst-1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await activateLicense('K', 'Figma plugin', {
       fetcher: fetcher as unknown as typeof fetch, cache: new MemKV(), now: () => T0,
@@ -176,7 +229,7 @@ describe('activateLicense', () => {
   it('caches the activation under the instance-qualified key', async () => {
     const cache = new MemKV();
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      activated: true, instance: { id: 'inst-1' }, license_key: { status: 'active' },
+      activated: true, instance: { id: 'inst-1' }, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     await activateLicense(UUID_KEY, 'Figma plugin', {
       fetcher: fetcher as unknown as typeof fetch, cache, now: () => T0,
@@ -194,7 +247,7 @@ describe('activateLicense', () => {
 describe('validateLicense', () => {
   it('sends the instance id when given one, and maps active → valid', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      valid: true, license_key: { status: 'active' },
+      valid: true, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await validateLicense('K', 'inst-1', {
       fetcher: fetcher as unknown as typeof fetch, cache: new MemKV(), now: () => T0,
@@ -207,7 +260,7 @@ describe('validateLicense', () => {
 
   it('omits instance_id from the body when none is given', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      valid: true, license_key: { status: 'active' },
+      valid: true, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await validateLicense('K', null, {
       fetcher: fetcher as unknown as typeof fetch, cache: new MemKV(), now: () => T0,
@@ -219,7 +272,7 @@ describe('validateLicense', () => {
 
   it('maps a non-active status to invalid', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      valid: true, license_key: { status: 'expired' },
+      valid: true, license_key: { status: 'expired' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await validateLicense('K', 'inst-1', {
       fetcher: fetcher as unknown as typeof fetch, cache: new MemKV(), now: () => T0,
@@ -229,7 +282,7 @@ describe('validateLicense', () => {
 
   it('maps valid:false to invalid even when status claims active (defense-in-depth)', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      valid: false, license_key: { status: 'active' },
+      valid: false, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await validateLicense('K', 'inst-1', {
       fetcher: fetcher as unknown as typeof fetch, cache: new MemKV(), now: () => T0,
@@ -282,7 +335,7 @@ describe('validateLicense cache write (renewal fix)', () => {
     // A lapse got cached, from the same device (instance) that will renew…
     await checkLicense(UUID_KEY, 'inst-1', { fetcher: lsOk('expired', false) as unknown as typeof fetch, cache, now: () => now });
     // …then the user renewed and hit Activate (validate path, instance known).
-    const active = vi.fn(async () => new Response(JSON.stringify({ valid: true, license_key: { status: 'active' } }), { status: 200 }));
+    const active = vi.fn(async () => new Response(JSON.stringify({ valid: true, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID } }), { status: 200 }));
     await validateLicense(UUID_KEY, 'inst-1', { fetcher: active as unknown as typeof fetch, cache, now: () => now });
     // The very next quota check from that same instance must see Pro from the
     // refreshed cache, no LS call. (Key-only and key+instance verdicts are
@@ -299,7 +352,7 @@ describe('validateLicense cache write (renewal fix)', () => {
     // A lapse got cached for the bare key (no instance)…
     await checkLicense(UUID_KEY, null, { fetcher: lsOk('expired', false) as unknown as typeof fetch, cache, now: () => now });
     // …then the user renewed and hit Activate (validate path, no instance known).
-    const active = vi.fn(async () => new Response(JSON.stringify({ valid: true, license_key: { status: 'active' } }), { status: 200 }));
+    const active = vi.fn(async () => new Response(JSON.stringify({ valid: true, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID } }), { status: 200 }));
     await validateLicense(UUID_KEY, null, { fetcher: active as unknown as typeof fetch, cache, now: () => now });
     // The very next quota check for the bare key must see Pro from the
     // refreshed cache, no LS call.
@@ -318,7 +371,7 @@ describe('validateLicense cache write (renewal fix)', () => {
   it('caches the demoted status (not the raw reported one) when valid:false claims active', async () => {
     const cache = new MemKV();
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      valid: false, license_key: { status: 'active' },
+      valid: false, license_key: { status: 'active' }, meta: { store_id: LS_STORE_ID },
     }), { status: 200 }));
     const out = await validateLicense(UUID_KEY, 'inst-1', { fetcher: fetcher as unknown as typeof fetch, cache, now: () => T0 });
     expect(out).toEqual({ valid: false, status: 'active' }); // return value keeps the raw reported status
