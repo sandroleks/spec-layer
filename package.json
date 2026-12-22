@@ -37,11 +37,8 @@
     "check:cli-bundle": "node scripts/check-cli-bundle.mjs",
     "check:sandbox": "node scripts/check-main-sandbox.mjs",
     "check:proxy-dry-run": "npm run check:deploy --workspace @spec-layer/proxy",
-    "check:site-live": "node scripts/check-site-live.mjs"
-  },
-  "overrides": {
-    "brace-expansion": "^5.0.9",
-    "minimatch": "^10.2.6"
+    "check:site-live": "node scripts/check-site-live.mjs",
+    "report:analytics": "node scripts/analytics-report.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -50,13 +47,13 @@
     "@vitest/coverage-v8": "^5.0.3",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "eslint": "^10.11.0",
+    "eslint": "^10.15.0",
     "globals": "^17.13.0",
-    "happy-dom": "^20.14.5",
+    "happy-dom": "^21.0.4",
     "js-yaml": "^5.4.2",
-    "style-dictionary": "^5.5.5",
+    "style-dictionary": "^5.8.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.71.0",
+    "typescript-eslint": "^8.73.0",
     "vitest": "^5.0.3"
   }
 }
