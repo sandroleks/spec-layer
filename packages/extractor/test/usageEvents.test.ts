@@ -51,6 +51,15 @@ describe('validateUsageEvent', () => {
     expect(validateUsageEvent(null)).toBeNull();
   });
 
+  it('closes the vocabularies of an open, a screen and a limit', () => {
+    for (const detail of ['first', 'repeat']) expect(validateUsageEvent({ name: 'plugin_opened', detail })).not.toBeNull();
+    expect(validateUsageEvent({ name: 'plugin_opened', detail: 'second' })).toBeNull();
+    expect(validateUsageEvent({ name: 'screen_opened', kind: 'publish' })).not.toBeNull();
+    expect(validateUsageEvent({ name: 'screen_opened', kind: 'home' })).toBeNull();
+    for (const kind of ['ai', 'library', 'publish']) expect(validateUsageEvent({ name: 'limit_reached', kind })).not.toBeNull();
+    expect(validateUsageEvent({ name: 'limit_reached', kind: 'seats' })).toBeNull();
+  });
+
   it('takes any token where the catalogue names no vocabulary', () => {
     expect(validateUsageEvent({ name: 'library_check', outcome: 'http_502' })?.outcome).toBe('http_502');
     expect(validateUsageEvent({ name: 'unexpected_error', kind: 'main', detail: 'renderDocFrame' })?.detail).toBe('renderDocFrame');

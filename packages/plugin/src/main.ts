@@ -363,7 +363,10 @@ Promise.all([
 ]).then(([value, instanceId]: [string | undefined, string | undefined]) => {
   const msg: MainToUi = { type: 'licenseKey', value: value ?? null, instanceId: instanceId ?? null };
   figma.ui.postMessage(msg);
-}).catch(() => {/* ignore */});
+}).catch(() => {
+  // The UI waits for this message before its first plan check.
+  figma.ui.postMessage({ type: 'licenseKey', value: null, instanceId: null } satisfies MainToUi);
+});
 // `figma.currentUser` THROWS without the "currentuser" manifest permission,
 // which optional chaining does not catch.
 let figmaUserId: string | null;

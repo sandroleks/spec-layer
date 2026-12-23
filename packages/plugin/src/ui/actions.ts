@@ -259,6 +259,7 @@ export function aiFailureNote(state: UiState, err: unknown, kind: AiBuildKind): 
   if (err instanceof ProseProxyError) {
     if (err.code === 'quota_exhausted') {
       state.quotaExhausted = true;
+      trackUsage('limit_reached', { kind: 'ai' });
       return quotaExhaustedNote(state.quota, kind);
     }
     if (err.code === 'license_not_active') {

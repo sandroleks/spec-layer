@@ -229,6 +229,12 @@ function publishErrorCopy(
     + `(HTTP ${status})`;
 }
 
+/** Count a publish refused at the plan's limit, either of the two. */
+function trackPublishLimit(status: number, body: Record<string, unknown>): void {
+  if (body.error === 'library_limit') trackUsage('limit_reached', { kind: 'library' });
+  else if (status === 402) trackUsage('limit_reached', { kind: 'publish' });
+}
+
 async function bodyOf(res: Response): Promise<Record<string, unknown>> {
   try { return await res.json() as Record<string, unknown>; } catch { return {}; }
 }
@@ -296,6 +302,7 @@ export async function publishBundle(
   // Only a 404 is gone. A 403 means another owner or a missing key, and the
   // file's id is still the one developers pull, so it stays.
   if (opts.libraryId && res.status === 404) return result({ kind: 'gone' });
+  trackPublishLimit(res.status, body);
   return result({ kind: 'error', message: publishErrorCopy(res.status, body, quota) });
 }
 

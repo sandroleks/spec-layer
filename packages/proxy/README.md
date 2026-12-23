@@ -338,20 +338,39 @@ GROUP BY route, outcome, client
 ORDER BY requests DESC
 ```
 
-`COUNT(DISTINCT index1)` on a route, with `index1 != ''`, counts active
-callers; a legacy 5.1.0 prose request carries `blob6 = 'v8'`, which is how
+`COUNT(DISTINCT index1)` with `index1 != ''` counts identities, not people.
+Plugin builds up to 7.0.0 check the plan once before the saved license key
+is read, so each open by a Pro user also writes `free:` rows; use the report
+below for people. A legacy 5.1.0 prose request carries `blob6 = 'v8'`, which is how
 "has 5.1.0 traffic stopped" is answered before its branch is removed.
 
 The week's questions are one command: `npm run report:analytics`
 (`scripts/analytics-report.mjs`) reads the token from
 `CLOUDFLARE_ANALYTICS_TOKEN` in the environment, never from a file, and
-prints a table per question over both datasets: requests by route and
-outcome, active callers, AI generations per tier, builds on the wire, the
+prints two parts. **People** covers the whole three months: people by week,
+new and returning, how far they get (opened, used AI, published, had a
+library pulled, hit a limit, used a Pro key), on how many days each was
+seen, and whether a Pro key was activated soon after a limit. It counts a
+Pro user once, leaves out an identity that never checked its plan (a live
+check of the proxy, not a plugin), and leaves out the identities listed in
+`docs/analytics/exclude.txt`, a local file git ignores, one per line, for
+the maintainer's own accounts. A Pro key, once used, makes its holder Pro in
+every week. **Everything** is a table per question over the last few days,
+with nobody left out: requests by route and outcome, AI generations per tier, builds on the wire, the
 legacy v8 count, publishes, pulls, license verdicts, latency, and once the
 events dataset exists, installs, events, copy sizes, Library check
 durations, where the error toast fires and the switch changes. `--days 30`
 widens the window, `--staging` reads the staging datasets, `--json` gives
 the rows. A dataset that nothing has written to yet is reported as such.
+
+`--save` also merges the weekly totals into `docs/analytics/history.json`,
+local too, so they outlive the three months Analytics Engine keeps. It holds
+counts and never an identity or an install id. A finished week stays as first
+saved, because its new and returning split needs the weeks before it;
+`--resave` rewrites every week still fully retained, for when the exclude
+list changed. Running it once in any three months loses nothing. The exclude
+list does not reach the saved event counts: an install id is never linked to
+an identity.
 
 ### Usage events
 
@@ -377,11 +396,11 @@ request dataset carries.
 | Column | Value |
 |---|---|
 | `index1` | The install id |
-| `blob1` | Event: `plugin_opened`, `doc_build`, `foundation_build`, `copy_for_ai`, `snapshot_download`, `library_check`, `library_update`, `annotate`, `description_draft`, `description_save`, `setting_changed`, `external_link`, `unexpected_error` |
+| `blob1` | Event: `plugin_opened`, `screen_opened`, `limit_reached`, `doc_build`, `foundation_build`, `copy_for_ai`, `snapshot_download`, `library_check`, `library_update`, `annotate`, `description_draft`, `description_save`, `setting_changed`, `external_link`, `unexpected_error` |
 | `blob2` | Client: `plugin/<version>` from `X-Plugin-Version` |
-| `blob3` | Kind, the event's own category: `create`, `update` or `rebuild` on `doc_build`; `component`, `foundation`, `setup_command` or `agent_setup` on `copy_for_ai`; the setting on `setting_changed`; `ui` or `main` on `unexpected_error`; the scope on `annotate`; `one` or `all` on `library_update` |
+| `blob3` | Kind, the event's own category: `create`, `update` or `rebuild` on `doc_build`; `component`, `foundation`, `setup_command` or `agent_setup` on `copy_for_ai`; the setting on `setting_changed`; `ui` or `main` on `unexpected_error`; the scope on `annotate`; `one` or `all` on `library_update`; the screen on `screen_opened` (`component`, `foundations`, `library`, `writing`, `settings`, `license`, or the Library's `publish` and `history` panes), never the one a launch lands on; `ai`, `library` or `publish`, the plan limit the proxy refused at, on `limit_reached` |
 | `blob4` | Outcome: `ok`, `failed`, `manual` (the copy dialog showed the text), `canceled`, `incomplete`, `unreachable`, or the proxy error code an AI call failed with |
-| `blob5` | Detail: `ai` or `no_ai` on builds; the format (`md`, `yaml`, `dtcg`, `text`) on copies and downloads; the new value on `setting_changed`; the message type the main thread failed on for `unexpected_error` |
+| `blob5` | Detail: `ai` or `no_ai` on builds; the format (`md`, `yaml`, `dtcg`, `text`) on copies and downloads; the new value on `setting_changed`; the message type the main thread failed on for `unexpected_error`; `first` or `repeat` on `plugin_opened`, `first` meaning no install id was stored yet, and empty from a build older than the detail |
 | `blob6` | The plan the plugin last saw, `free`, `pro`, or empty |
 | `double1` | Count: sections drawn, docs created, components in a snapshot, docs checked, docs updated, drafts landed, descriptions written |
 | `double2` | Second count: placeholders, docs replaced, docs with an update offered, docs asked, fields asked, descriptions refused |

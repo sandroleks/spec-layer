@@ -1297,11 +1297,16 @@ all.
     network panel open, a `POST` to `api.spec-layer.com/v1/events` follows
     within a few seconds of an action such as Copy for AI, and none follows
     while the switch is off. No toast accompanies the switch either way.
+16. **One plan check at launch.** With the plugin's network panel open, launch
+    it on the free plan, then again with a Pro key saved. Each launch sends one
+    `GET` to `/v1/quota`, and the header shows the right plan both times. With
+    a Pro key, that request carries the key.
 
 Foundation copy matrix row 12, Doc frame content row 41, and Settings row 14
 were added on 2026-10-03 for motion variables and variant transitions. None
 of the three have been run. Settings row 15 was added on 2026-10-21 for the
-usage data switch and has not been run.
+usage data switch and has not been run. Settings row 16 was added on
+2026-12-23 for the single plan check at launch and has not been run.
 
 ## Automated checks
 

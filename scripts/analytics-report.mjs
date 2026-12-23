@@ -1,27 +1,41 @@
 #!/usr/bin/env node
 /**
- * analytics-report.mjs — the week's usage from Workers Analytics Engine, as
- * text tables: one question per section over the two datasets the proxy
- * writes (packages/proxy/README.md, "Usage metrics" and "Usage events").
+ * analytics-report.mjs — usage from Workers Analytics Engine, as text tables
+ * over the two datasets the proxy writes (packages/proxy/README.md, "Usage
+ * metrics" and "Usage events"). First people, over the three months Analytics
+ * Engine keeps (analytics-people.mjs says who counts as one), then one
+ * question per section over the last few days.
  *
  *   CLOUDFLARE_ANALYTICS_TOKEN=… npm run report:analytics                 # production, last 7 days
  *   CLOUDFLARE_ANALYTICS_TOKEN=… npm run report:analytics -- --days 30    # a month
  *   CLOUDFLARE_ANALYTICS_TOKEN=… npm run report:analytics -- --staging    # the staging datasets
  *   CLOUDFLARE_ANALYTICS_TOKEN=… npm run report:analytics -- --json       # the rows, for a script
+ *   CLOUDFLARE_ANALYTICS_TOKEN=… npm run report:analytics -- --save       # also keep the weekly totals
  *
  * The token needs Account | Account Analytics | Read and nothing else. It is
  * read from the environment, never from a file or an argument, so it has no
  * place to land in this repository; the secret scan rejects its shape if it
  * ever does. The account id is pinned below and held equal to the one in
- * packages/proxy/wrangler.toml by the test, so the script reads no file:
- * what leaves it is the fixed endpoint, a statement and the token.
+ * packages/proxy/wrangler.toml by the test, so what leaves the script is the
+ * fixed endpoint, a statement and the token.
+ *
+ * Two local files, both under the gitignored docs/analytics/: exclude.txt
+ * names the maintainer's own identities, one per line, and is read when it is
+ * there; history.json is written by --save and holds weekly totals only, never
+ * an identity, so the numbers outlive Analytics Engine's three months and the
+ * identities do not.
  *
  * Counts are SUM(_sample_interval), never COUNT(), because Analytics Engine
  * samples under load. A dataset that does not exist yet (no plugin build has
- * sent an event) is reported as such, not as a failure. Nothing here writes.
+ * sent an event) is reported as such, not as a failure. Nothing here writes
+ * to Cloudflare.
  */
-import { realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  PROBE_LIBRARY, RETENTION_DAYS, mergeHistory, parseExclude, peopleSections, resolvePeople, weeklyEvents, weeklyPeople,
+} from './analytics-people.mjs';
 
 export const TOKEN_ENV = 'CLOUDFLARE_ANALYTICS_TOKEN';
 
@@ -29,7 +43,13 @@ export const TOKEN_ENV = 'CLOUDFLARE_ANALYTICS_TOKEN';
 export const ACCOUNT_ID = 'f3ea0f8b485b5b11e917f415c224b1cb';
 
 /** Analytics Engine keeps three months; a longer window only reads as a shorter one. */
-export const MAX_DAYS = 92;
+export const MAX_DAYS = RETENTION_DAYS;
+
+export const EXCLUDE_PATH = fileURLToPath(new URL('../docs/analytics/exclude.txt', import.meta.url));
+export const HISTORY_PATH = fileURLToPath(new URL('../docs/analytics/history.json', import.meta.url));
+
+/** Rows one people query may answer with; an answer this long was cut. */
+export const ROW_LIMIT = 100_000;
 
 export function sqlEndpoint(accountId) {
   return `https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`;
@@ -58,11 +78,6 @@ export const SECTIONS = [
     sql: (t, d) => `SELECT blob1 AS route, blob2 AS outcome, blob3 AS tier, ${N} AS requests FROM ${t} WHERE ${since(d)} GROUP BY route, outcome, tier ORDER BY requests DESC`,
   },
   {
-    id: 'callers', dataset: 'requests', title: 'Active callers, by tier (distinct hashed identities)',
-    columns: ['tier', 'callers', 'requests'],
-    sql: (t, d) => `SELECT blob3 AS tier, COUNT(DISTINCT index1) AS callers, ${N} AS requests FROM ${t} WHERE ${since(d)} AND index1 != '' GROUP BY tier ORDER BY callers DESC`,
-  },
-  {
     id: 'ai', dataset: 'requests', title: 'AI writing: prose requests and billed generations',
     columns: ['tier', 'kind', 'outcome', 'requests', 'generations'],
     sql: (t, d) => `SELECT blob3 AS tier, blob5 AS kind, blob2 AS outcome, ${N} AS requests, SUM(double4 * _sample_interval) AS generations FROM ${t} WHERE ${since(d)} AND blob1 = 'prose' GROUP BY tier, kind, outcome ORDER BY requests DESC`,
@@ -85,7 +100,7 @@ export const SECTIONS = [
   {
     id: 'pulls', dataset: 'requests', title: 'Pulls by library and status (304 is an unchanged pull)',
     columns: ['library', 'status', 'pulls', 'bytes'],
-    sql: (t, d) => `SELECT blob7 AS library, double1 AS status, ${N} AS pulls, SUM(double3 * _sample_interval) AS bytes FROM ${t} WHERE ${since(d)} AND blob1 = 'pull' GROUP BY library, status ORDER BY pulls DESC`,
+    sql: (t, d) => `SELECT blob7 AS library, double1 AS status, ${N} AS pulls, SUM(double3 * _sample_interval) AS bytes FROM ${t} WHERE ${since(d)} AND blob1 = 'pull' AND blob7 != '${PROBE_LIBRARY}' GROUP BY library, status ORDER BY pulls DESC`,
   },
   {
     id: 'licenses', dataset: 'requests', title: 'License calls and verdicts',
@@ -129,6 +144,12 @@ export const SECTIONS = [
   },
 ];
 
+/** The rows analytics-people.mjs reads: who asked for what, to the second. */
+export const peopleSql = (t) => `SELECT timestamp AS at, index1 AS id, blob1 AS route, blob2 AS outcome, blob5 AS kind, blob7 AS subject, ${N} AS requests, SUM(double4 * _sample_interval) AS count FROM ${t} WHERE ${since(MAX_DAYS)} AND blob1 NOT IN ('unmatched', 'preflight', 'events') GROUP BY at, id, route, outcome, kind, subject ORDER BY at LIMIT ${ROW_LIMIT}`;
+
+/** Events per day, name and install, for the weekly totals --save keeps. */
+export const eventsSql = (t) => `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS at, blob1 AS event, index1 AS install, ${N} AS events FROM ${t} WHERE ${since(MAX_DAYS)} GROUP BY at, event, install ORDER BY at LIMIT ${ROW_LIMIT}`;
+
 /**
  * One statement against the SQL API, as rows. The answer is JSONEachRow, one
  * object per line; a non-2xx answer is an error naming the status and the
@@ -151,13 +172,21 @@ export async function listDatasets(opts) {
 }
 
 /**
- * Every section, in order: its rows, or the dataset it could not read because
- * it does not exist yet. One SHOW TABLES, then one statement per section.
+ * The people tables, then every section in order: its rows, or the dataset it
+ * could not read because it does not exist yet. One SHOW TABLES, one
+ * statement for people, then one per section. `weeks` is what --save merges:
+ * null unless `history` asks for it, which costs one more statement.
  */
-export async function runReport({ accountId, token, days = 7, staging = false, fetchFn = fetch }) {
+export async function runReport({ accountId, token, days = 7, staging = false, exclude = [], history = false, fetchFn = fetch }) {
   const opts = { accountId, token, fetchFn };
   const names = datasetNames(staging);
   const existing = new Set(await listDatasets(opts));
+  const rowsOf = async (table, sql) => (existing.has(table) ? query(sql(table), opts) : []);
+  const asked = await rowsOf(names.requests, peopleSql);
+  const eventRows = history ? await rowsOf(names.events, eventsSql) : [];
+  const resolved = resolvePeople(asked, exclude);
+  const missing = !existing.has(names.requests);
+  const people = peopleSections(resolved).map((s) => ({ ...s, dataset: names.requests, missing, rows: missing ? [] : s.rows }));
   const sections = [];
   for (const section of SECTIONS) {
     const table = names[section.dataset];
@@ -168,7 +197,11 @@ export async function runReport({ accountId, token, days = 7, staging = false, f
     }
     sections.push({ ...base, missing: false, rows: await query(section.sql(table, days), opts) });
   }
-  return { days, staging, datasets: names, sections };
+  return {
+    days, staging, datasets: names, people, left: resolved.left, sections,
+    truncated: asked.length >= ROW_LIMIT || eventRows.length >= ROW_LIMIT,
+    weeks: history ? { people: weeklyPeople(resolved), events: weeklyEvents(eventRows) } : null,
+  };
 }
 
 /** A cell as text: integers whole, other numbers to one decimal, strings as they are. */
@@ -196,32 +229,44 @@ export function formatTable(columns, rows) {
 }
 
 export function renderReport(report) {
+  const { own, neverOpened, merged } = report.left;
   const out = [
-    `Spec Layer usage, last ${report.days} day${report.days === 1 ? '' : 's'}, ${report.staging ? 'staging' : 'production'} ` +
-    `(${report.datasets.requests}, ${report.datasets.events})`,
+    `Spec Layer usage, ${report.staging ? 'staging' : 'production'} (${report.datasets.requests}, ${report.datasets.events})`,
+    '', `PEOPLE, last ${MAX_DAYS} days or since the data starts`,
+    `Left out: ${own} on the exclude list, ${neverOpened} that never opened the plugin. ` +
+    `${merged} free ${merged === 1 ? 'identity' : 'identities'} counted as the Pro user behind ${merged === 1 ? 'it' : 'them'}.`,
   ];
-  for (const section of report.sections) {
+  if (report.truncated) out.push(`Cut at ${ROW_LIMIT} rows: the newest activity is missing below.`);
+  const print = (section) => {
     out.push('', section.title);
     out.push(section.missing
       ? `  (${section.dataset} does not exist yet: nothing has written to it)`
       : formatTable(section.columns, section.rows));
-  }
+  };
+  report.people.forEach(print);
+  out.push('', `EVERYTHING, last ${report.days} day${report.days === 1 ? '' : 's'}, nobody left out`);
+  report.sections.forEach(print);
   return `${out.join('\n')}\n`;
 }
 
-export const USAGE = `Usage: ${TOKEN_ENV}=<token> node scripts/analytics-report.mjs [--days N] [--staging] [--json]
+export const USAGE = `Usage: ${TOKEN_ENV}=<token> node scripts/analytics-report.mjs [--days N] [--staging] [--json] [--save | --resave]
   --days N    the window, 1 to ${MAX_DAYS} (default 7)
   --staging   the staging datasets instead of production
   --json      the sections and rows as JSON, for a script
+  --save      add the weekly totals to docs/analytics/history.json; finished weeks already there stay as saved
+  --resave    the same, and rewrite every week Analytics Engine still holds, after the exclude list changed
+Your own identities go in docs/analytics/exclude.txt, one per line. --days never narrows the people tables.
 The token needs Account | Account Analytics | Read.`;
 
 /** Argument parsing alone: an object, or the usage error as a string. */
 export function parseArgs(argv) {
-  const options = { days: 7, staging: false, json: false };
+  const options = { days: 7, staging: false, json: false, save: false, resave: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--staging') options.staging = true;
     else if (arg === '--json') options.json = true;
+    else if (arg === '--save') options.save = true;
+    else if (arg === '--resave') options.save = options.resave = true;
     else if (arg === '--days') {
       const days = Number(argv[i + 1]);
       if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) return `--days needs a whole number from 1 to ${MAX_DAYS}`;
@@ -229,15 +274,32 @@ export function parseArgs(argv) {
       i += 1;
     } else return `unknown argument ${arg}`;
   }
+  if (options.save && options.staging) return '--save keeps production totals only';
   return options;
 }
 
+/** The two local files, injected so a test touches no disk. */
+const localFiles = {
+  read(path) {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null;
+      throw err;
+    }
+  },
+  write(path, text) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  },
+};
+
 /**
  * The command, with its inputs and outputs injected so it can be run in a
- * test: returns the exit code, 0 on a report, 1 on an API failure, 2 on a
- * usage error. The token is read here and reaches nothing but the request.
+ * test: returns the exit code, 0 on a report, 1 on an API or file failure, 2
+ * on a usage error. The token is read here and reaches nothing but the request.
  */
-export async function cli(argv, env, { fetchFn = fetch, stdout, stderr }) {
+export async function cli(argv, env, { fetchFn = fetch, stdout, stderr, files = localFiles, now = Date.now() }) {
   const options = parseArgs(argv);
   if (typeof options === 'string') {
     stderr(`${options}\n${USAGE}`);
@@ -250,7 +312,18 @@ export async function cli(argv, env, { fetchFn = fetch, stdout, stderr }) {
   }
   let report;
   try {
-    report = await runReport({ accountId: ACCOUNT_ID, token, days: options.days, staging: options.staging, fetchFn });
+    const exclude = parseExclude(files.read(EXCLUDE_PATH) ?? '');
+    report = await runReport({
+      accountId: ACCOUNT_ID, token, days: options.days, staging: options.staging, exclude, history: options.save, fetchFn,
+    });
+    if (options.save) {
+      if (report.truncated) throw new Error('Nothing saved: the answer was cut, so the weekly totals would be wrong.');
+      // Read before writing: a history that does not parse is kept, not replaced.
+      const saved = JSON.parse(files.read(HISTORY_PATH) ?? 'null');
+      const merged = mergeHistory(saved, { ...report.weeks, now, resave: options.resave });
+      files.write(HISTORY_PATH, `${JSON.stringify(merged, null, 2)}\n`);
+      stderr(`Saved ${merged.weeks.length} weeks to ${HISTORY_PATH}`);
+    }
   } catch (err) {
     stderr(err instanceof Error ? err.message : String(err));
     return 1;
