@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-23
+
+Plugin 7.1.0 is a minor release: no document needs a rebuild, and
+`EXTRACTOR_VERSION` stays `'4'`. It adds the To do screen, keeps what a
+person wrote or placed in a doc when it is rebuilt, puts docs beside their
+component without covering anything, and packs a large collection into a few
+Foundation docs. Markdown is now the default component format. It is the
+first plugin build that names its version to the proxy and the first that
+sends usage events, which Settings, About turns off. The proxy it needs is in
+production, no schema changes, and `spec-layer@0.13.0`, already `latest` on
+npm, pulls what it publishes.
+
 ### Added
 
 - **Empty descriptions are named in the Foundation Context.** A variable,
@@ -20,8 +32,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   a blank variable, style, component or slot description from the facts it
   is given and nothing else, in batches of up to 60 per generation, and the
   proxy allowlists it byte for byte under the same quota and rate limits.
-  Nothing sends it until the plugin change that uses it ships, and that
-  change waits for this proxy to be in production.
 - **To do, what is left to write per doc.** A To do entry in the rail opens
   a screen that, on a first visit, says why these are filled in here: they
   are the description fields on variables, styles and components, not part
@@ -3016,6 +3026,7 @@ path, where the files already are, and says so in one line.
 - Workspace packages are private implementation modules and are not published to npm.
 - GitHub synchronization, drift detection, and an MCP server remain roadmap items.
 
+[7.1.0]: https://github.com/sandroleks/spec-layer/releases/tag/v7.1.0
 [7.0.0]: https://github.com/sandroleks/spec-layer/releases/tag/v7.0.0
 [6.0.0]: https://github.com/sandroleks/spec-layer/releases/tag/v6.0.0
 [5.1.0]: https://github.com/sandroleks/spec-layer/releases/tag/v5.1.0
