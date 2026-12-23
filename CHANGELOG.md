@@ -135,9 +135,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `--json` are the options. The secret scan now also rejects a Cloudflare
   `cfat_` or `cfut_` token, so the one this script reads can never be
   committed by mistake.
+- **The usage report counts people.** `npm run report:analytics` now opens
+  with who is using the plugin over the three months Analytics Engine keeps:
+  people by week, new and returning, how far they get from opening it to a
+  library a developer pulls, on how many days each was seen, and whether a
+  Pro key was activated within 30 minutes of a plan limit. A Pro user counts
+  once rather than again as a free one, live checks of the proxy are left
+  out, and so are the identities in `docs/analytics/exclude.txt`, a local
+  file. `--save` keeps the weekly totals, never an identity, in
+  `docs/analytics/history.json`, so they outlive those three months. The
+  "Active callers" table, which overcounted free use, is gone.
+- **Three more facts in the usage events.** `plugin_opened` says whether the
+  open is the install's first, `screen_opened` names the screen or Library
+  pane a person moved to, and `limit_reached` counts a request refused at the
+  plan's AI, library or publish limit. Same switch, same catalogue, no
+  content. The proxy drops the two new events until it is deployed with this
+  catalogue, so it deploys before the plugin build that sends them.
 
 ### Changed
 
+- **One plan check per launch.** The plugin waits for both the Figma user and
+  the saved license key before it asks the proxy which plan applies. It used
+  to ask after each, so a free open was counted twice and an open by a Pro
+  user was counted as a free one too.
 - **Newer models write the AI prose.** Pro moves from Claude Sonnet 5.5 to
   Claude Sonnet 5.6, and the free plan from Claude Haiku 4.5 to Claude Haiku
   5.5. Both run at low effort, and the proxy gives each request 2,000 more

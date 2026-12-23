@@ -9,6 +9,7 @@ import {
 } from '../src/ui/publish';
 import type { ProxyAuth } from '../src/ui/proxy';
 import { downloadBytes } from '../src/ui/download';
+import { setUsageTracker } from '../src/ui/usage';
 import { publishHeaderMarkup } from '../src/ui/screens/publish';
 
 // The Node test environment has no Blob/document/URL, so downloadBytes'
@@ -346,6 +347,26 @@ describe('publishBundle', () => {
     const { outcome } = await publishBundle(BUNDLE, { auth: AUTH, libraryId: null, fetcher });
     expect((outcome as { message: string }).message)
       .toBe(`${FREE_LIMIT_PREFIX} This account already publishes 3 files, including Marketing DS. Upgrade to Pro to publish up to 10 files.`);
+  });
+
+  it('counts a refusal at either plan limit, and no other refusal', async () => {
+    const track = vi.fn();
+    setUsageTracker({ track, configure: vi.fn(), flush: vi.fn(), pending: () => 0 });
+    try {
+      const refuse = (status: number, body: unknown) => publishBundle(BUNDLE, {
+        auth: AUTH, libraryId: null, fetcher: vi.fn(async () => jsonResponse(status, body)),
+      });
+      await refuse(403, { error: 'library_limit', limit: 1, owned: 1, existing: null });
+      await refuse(402, { error: 'quota_exhausted' });
+      await refuse(403, { error: 'not_owner' });
+      await refuse(429, { error: 'rate_limited' });
+      expect(track.mock.calls).toEqual([
+        ['limit_reached', { kind: 'library' }],
+        ['limit_reached', { kind: 'publish' }],
+      ]);
+    } finally {
+      setUsageTracker(null);
+    }
   });
 
   it('maps 402 to the monthly publishes message, with the limit from the quota headers and the reset date', async () => {

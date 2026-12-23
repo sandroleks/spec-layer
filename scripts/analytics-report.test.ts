@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import {
-  ACCOUNT_ID, MAX_DAYS, SECTIONS, SCRIPT_PATH, TOKEN_ENV, USAGE, cli, datasetNames, formatCell, formatTable,
+  ACCOUNT_ID, EXCLUDE_PATH, HISTORY_PATH, MAX_DAYS, SECTIONS, SCRIPT_PATH, TOKEN_ENV, USAGE, cli, datasetNames, formatCell, formatTable,
   listDatasets, parseArgs, query, renderReport, runReport, sqlEndpoint,
 } from './analytics-report.mjs';
 
@@ -108,17 +108,18 @@ describe('runReport', () => {
       expect(section.missing).toBe(true);
       expect(section.rows).toEqual([]);
     }
-    // SHOW TABLES, then one statement per section whose table exists.
+    // SHOW TABLES, the people rows, then one statement per section whose table exists.
     const requestSections = SECTIONS.filter((s) => s.dataset === 'requests').length;
-    expect(calls).toHaveLength(1 + requestSections);
-    for (const call of calls.slice(1)) expect(call.sql).toContain("INTERVAL '7' DAY");
+    expect(calls).toHaveLength(2 + requestSections);
+    expect(calls[1].sql).toContain(`INTERVAL '${MAX_DAYS}' DAY`);
+    for (const call of calls.slice(2)) expect(call.sql).toContain("INTERVAL '7' DAY");
   });
 
   it('reads the staging datasets when asked', async () => {
     const { fetchFn, calls } = fakeApi(['spec_layer_requests_v1_staging', 'spec_layer_events_v1_staging']);
     const report = await runReport({ accountId: ACCOUNT, token: TOKEN, days: 1, staging: true, fetchFn });
     expect(report.sections.every((s) => !s.missing)).toBe(true);
-    expect(calls).toHaveLength(1 + SECTIONS.length);
+    expect(calls).toHaveLength(2 + SECTIONS.length);
     expect(calls.slice(1).every((call) => /FROM spec_layer_(requests|events)_v1_staging /.test(call.sql))).toBe(true);
   });
 });
@@ -147,13 +148,18 @@ describe('formatting', () => {
 
   it('renders the report with a heading per section and a note for a dataset not created yet', () => {
     const text = renderReport({
-      days: 7, staging: false, datasets: datasetNames(false),
+      days: 7, staging: false, datasets: datasetNames(false), truncated: false, weeks: null,
+      left: { own: 1, neverOpened: 2, merged: 1 },
+      people: [{ id: 'return', title: 'Days', columns: ['step', 'people'], dataset: 'spec_layer_requests_v1', missing: false, rows: [{ step: '1 day', people: 4 }] }],
       sections: [
         { id: 'requests', title: 'Requests', columns: ['route', 'requests'], dataset: 'spec_layer_requests_v1', missing: false, rows: [{ route: 'pull', requests: '2' }] },
         { id: 'installs', title: 'Installs', columns: ['client'], dataset: 'spec_layer_events_v1', missing: true, rows: [] },
       ],
     });
-    expect(text).toContain('Spec Layer usage, last 7 days, production (spec_layer_requests_v1, spec_layer_events_v1)');
+    expect(text).toContain('Spec Layer usage, production (spec_layer_requests_v1, spec_layer_events_v1)');
+    expect(text).toContain('Left out: 1 on the exclude list, 2 that never opened the plugin. 1 free identity counted as the Pro user behind it.');
+    expect(text).toContain('\nDays\n  step   people');
+    expect(text).toContain('EVERYTHING, last 7 days');
     expect(text).toContain('\nRequests\n  route  requests');
     expect(text).toContain('\nInstalls\n  (spec_layer_events_v1 does not exist yet: nothing has written to it)');
   });
@@ -163,12 +169,19 @@ describe('cli', () => {
   const io = () => {
     const out: string[] = [];
     const err: string[] = [];
-    return { out, err, stdout: (t: string) => { out.push(t); }, stderr: (t: string) => { err.push(t); } };
+    const written = new Map<string, string>();
+    const files = {
+      read: (path: string): string | null => written.get(path) ?? null,
+      write: (path: string, text: string) => { written.set(path, text); },
+    };
+    return { out, err, written, files, stdout: (t: string) => { out.push(t); }, stderr: (t: string) => { err.push(t); } };
   };
 
   it('parses its arguments and refuses the rest with usage', () => {
-    expect(parseArgs([])).toEqual({ days: 7, staging: false, json: false });
-    expect(parseArgs(['--days', '30', '--staging', '--json'])).toEqual({ days: 30, staging: true, json: true });
+    expect(parseArgs([])).toEqual({ days: 7, staging: false, json: false, save: false, resave: false });
+    expect(parseArgs(['--days', '30', '--staging', '--json'])).toEqual({ days: 30, staging: true, json: true, save: false, resave: false });
+    expect(parseArgs(['--resave'])).toMatchObject({ save: true, resave: true });
+    expect(parseArgs(['--save', '--staging'])).toBe('--save keeps production totals only');
     expect(parseArgs(['--days', 'abc'])).toContain('--days needs a whole number');
     expect(parseArgs(['--days', String(MAX_DAYS + 1)])).toContain('--days needs a whole number');
     expect(parseArgs(['--week'])).toBe('unknown argument --week');
@@ -194,6 +207,42 @@ describe('cli', () => {
     const parsed = JSON.parse(json.out.join('')) as { sections: Array<{ id: string; rows: Row[] }> };
     expect(parsed.sections.find((s) => s.id === 'requests')?.rows).toEqual([{ route: 'quota', outcome: 'ok', tier: 'free', requests: '5' }]);
     expect(json.out.join('')).not.toContain(TOKEN);
+  });
+
+  const VISITOR = `free:${'a'.repeat(64)}`;
+  const OWN = `free:${'b'.repeat(64)}`;
+  const opened = (id: string) => ({ at: '2026-12-15 10:00:00', id, route: 'quota', outcome: 'ok', kind: '', subject: '', requests: '1', count: '0' });
+  const now = Date.parse('2026-12-23T12:00:00Z');
+
+  it('leaves out the people on the exclude list, and refuses a list it cannot read', async () => {
+    const { fetchFn } = fakeApi(['spec_layer_requests_v1'], [['index1 AS id', [opened(VISITOR), opened(OWN)]]]);
+    const a = io();
+    a.written.set(EXCLUDE_PATH, `${OWN.slice(0, 14)}\n`);
+    expect(await cli([], { [TOKEN_ENV]: TOKEN }, { fetchFn, ...a })).toBe(0);
+    expect(a.out.join('')).toContain('Left out: 1 on the exclude list');
+    expect(a.out.join('')).toContain(VISITOR.slice(0, 14));
+    expect(a.out.join('')).not.toContain(OWN.slice(0, 14));
+    expect(a.written.has(HISTORY_PATH)).toBe(false);
+    a.written.set(EXCLUDE_PATH, 'free:');
+    expect(await cli([], { [TOKEN_ENV]: TOKEN }, { fetchFn, ...a })).toBe(1);
+    expect(a.err.join('')).toContain('is not an identity');
+  });
+
+  it('saves the weekly totals without an identity, and keeps a history it cannot parse', async () => {
+    const { fetchFn } = fakeApi(['spec_layer_requests_v1', 'spec_layer_events_v1'], [
+      ['index1 AS id', [opened(VISITOR)]],
+      ['index1 AS install', [{ at: '2026-12-15 00:00:00', event: 'plugin_opened', install: 'inst_x', events: '3' }]],
+    ]);
+    const a = io();
+    expect(await cli(['--save'], { [TOKEN_ENV]: TOKEN }, { fetchFn, now, ...a })).toBe(0);
+    const text = a.written.get(HISTORY_PATH) ?? '';
+    expect(text).not.toMatch(/free:|inst_/);
+    expect((JSON.parse(text) as { weeks: unknown[] }).weeks).toEqual([
+      expect.objectContaining({ week: '2026-12-14', people: 1, new: 1, complete: true, events: { plugin_opened: { events: 3, installs: 1 } } }),
+    ]);
+    a.written.set(HISTORY_PATH, '{ broken');
+    expect(await cli(['--save'], { [TOKEN_ENV]: TOKEN }, { fetchFn, now, ...a })).toBe(1);
+    expect(a.written.get(HISTORY_PATH)).toBe('{ broken');
   });
 
   it('exits 1 on an API failure and says why, without the token', async () => {

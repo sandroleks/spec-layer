@@ -18,6 +18,7 @@ import {
   type UiState,
 } from '../src/ui/actions';
 import type { DocFrameModel } from '../src/ui/docModel';
+import { setUsageTracker } from '../src/ui/usage';
 import { ProseProxyError, type ProseV2Key, type SerializedNode } from '@spec-layer/extractor';
 
 /** A minimal component set: one variant, one bound fill, one text child. Same
@@ -172,6 +173,18 @@ describe('licenseFailureNote', () => {
 
 describe('aiFailureNote', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('counts a spent AI allowance, and no other failure', () => {
+    const track = vi.fn();
+    setUsageTracker({ track, configure: vi.fn(), flush: vi.fn(), pending: () => 0 });
+    try {
+      aiFailureNote(createState(), new ProseProxyError('quota_exhausted'), 'component');
+      aiFailureNote(createState(), new ProseProxyError('rate_limited'), 'component');
+      expect(track.mock.calls).toEqual([['limit_reached', { kind: 'ai' }]]);
+    } finally {
+      setUsageTracker(null);
+    }
+  });
 
   it('keeps the raw error out of the note and logs it instead', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -24,6 +24,7 @@ import {
   type PluginView,
 } from './viewModel/contracts';
 import { allowanceState, publishAllowance } from './viewModel/allowance';
+import { createIdentityGate } from './viewModel/identityGate';
 import { mountShell, setActiveView, wireShellTheme, type ShellRefs } from './shell/shell';
 import { keepFocus } from './focusRestore';
 import { installErrorReporting } from './errorReporting';
@@ -936,6 +937,7 @@ function navigateToView(
   if (view === 'foundations') requestFoundations();
   // Arriving at the Library always lands on the list, never a stale Publish pane.
   if (view === 'library') libraryPane = 'list';
+  if (arrived) trackUsage('screen_opened', { kind: view });
   // Never while a Library operation runs: the reply clears the drift maps a
   // queued update started from (and the row a Copy reads). A build's lock is no
   // reason to skip it, or a first visit stays on the loading skeleton.
@@ -1018,6 +1020,9 @@ async function refreshQuota(syncLicense = true): Promise<void> {
   // Publish paints its updates line from the plan, which usually lands after first paint.
   if (view === 'license' || (view === 'library' && libraryPane === 'publish')) paint();
 }
+
+/** One plan check per launch, sent once the user and the saved key are both known. */
+const identityArrived = createIdentityGate(() => { void refreshQuota(); });
 
 async function activateCurrentLicense(): Promise<void> {
   const key = licenseInput.trim();
@@ -2168,6 +2173,7 @@ function toggle<T>(set: Set<T>, value: T): void {
  * belongs to the pane being left. An open row menu goes with the list.
  */
 function setLibraryPane(next: 'list' | 'publish' | 'history', focusSelector: string): void {
+  if (next !== 'list' && next !== libraryPane) trackUsage('screen_opened', { kind: next });
   libraryPane = next;
   libraryMenuDocId = null;
   libraryMenuRestore = null;
@@ -3453,12 +3459,12 @@ const handleMainMessage = (event: MessageEvent): void => {
       // Re-probe rather than trusting a persisted verdict: a key may have been
       // renewed or lapsed since the last session.
       state.licenseActive = null;
-      void refreshQuota();
+      identityArrived('license');
       return;
 
     case 'userInfo':
       state.figmaUserId = msg.userId;
-      void refreshQuota();
+      identityArrived('user');
       return;
 
     case 'writingIntroSeen':
@@ -3482,6 +3488,7 @@ const handleMainMessage = (event: MessageEvent): void => {
       usageInstallId = msg.installId;
       // On with no stored id: this install's first session under the switch,
       // or a damaged entry. Mint one and have main keep it.
+      trackUsage('plugin_opened', { detail: usageInstallId === null ? 'first' : 'repeat' });
       if (usageDataEnabled && usageInstallId === null) {
         usageInstallId = mintInstallId();
         send({ type: 'setUsageData', enabled: true, installId: usageInstallId });
@@ -4082,5 +4089,4 @@ document.addEventListener('click', (event) => {
 
 paintAllowance();
 paint();
-trackUsage('plugin_opened');
 send({ type: 'requestSelection' });

@@ -43,8 +43,18 @@ export interface UsageEventSpec {
  * comment says and 0 when the event does not count them.
  */
 export const USAGE_EVENTS = {
-  /** The plugin UI booted. */
-  plugin_opened: {},
+  /** The plugin UI booted. `detail` is `first` when no install id was stored,
+   *  so this open minted one: a new install, one new to usage events, or one
+   *  that turned them off and on. Absent from builds before the detail existed. */
+  plugin_opened: { details: ['first', 'repeat'] },
+  /** A person moved to another screen; `publish` and `history` are the
+   *  Library's panes. The Component screen a launch lands on is not sent. */
+  screen_opened: {
+    kinds: ['component', 'foundations', 'library', 'writing', 'settings', 'license', 'publish', 'history'],
+  },
+  /** The proxy refused a request at a plan's limit: the month's AI
+   *  generations, the number of libraries, or the month's publishes. */
+  limit_reached: { kinds: ['ai', 'library', 'publish'] },
   /** A component doc landed on the canvas, or did not. `count` sections
    *  drawn (0 from a Library update), `count2` sections drawn as placeholders. */
   doc_build: { kinds: ['create', 'update', 'rebuild'], details: ['ai', 'no_ai'] },
