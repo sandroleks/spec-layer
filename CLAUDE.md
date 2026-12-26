@@ -141,8 +141,8 @@ shared core, and the piece a future `spec-layer diff` reuses.
 output can change for unchanged source. A spurious bump asks every user to
 regenerate every document. 6.0.0 shipped `'3'` (#66, 97bfed1) and 7.0.0
 ships `'4'` for the Figma slots change (#117), so every document built by
-6.0.0 reads Rebuild needed once. The next extraction change after 7.0.0
-needs `'5'`.
+6.0.0 reads Rebuild needed once. 7.1.0 keeps `'4'`. The next extraction
+change needs `'5'`.
 
 **Do not use `localeCompare` under `src/v5`.** Use `compareCodeUnits` from
 `v5/diagnostics.ts`. Locale ordering makes hashes machine-dependent.
@@ -212,9 +212,9 @@ event or vocabulary value is added there first, with its column meanings,
 and the proxy drops anything outside it. `track` never throws, nothing on a
 build path awaits a send, and an unstamped build sends nothing.
 
-## Where things stand (2026-12-22)
+## Where things stand (2026-12-23)
 
-On `main` at `f14a0bc` (#148): the full gate passes and `npm audit` reports
+On `main` at `0979e2c` (#157): the full gate passes and `npm audit` reports
 no vulnerabilities. Suite size lives in the test output, not here.
 
 Released: plugin 7.0.0 (tag `v7.0.0` on b57901f, GitHub Release published
@@ -224,13 +224,15 @@ through `release-cli.yml`, with provenance. No manual Figma pass is recorded
 for 7.0.0, and whether the Figma Community listing serves it cannot be
 verified from this repository.
 
-Merged, not in a plugin release: everything under `CHANGELOG.md`
-`[Unreleased]` (#126 to #144). The proxy side of it is live: production runs
-`f14a0bc`, deployed 2026-12-22 through `deploy-proxy.yml`.
+Prepared, not tagged: plugin 7.1.0, everything from #126 to #157. The
+version and the dated changelog section are in; the `v7.1.0` tag, the draft
+release, the manual Figma pass and the Community listing are not. The proxy
+side is live: production runs `0979e2c`, deployed 2026-12-23 through
+`deploy-proxy.yml`.
 
 The schemas on `main` are `foundation-5.2.0.json` and
 `component-5.4.0.json`, and spec-layer.com serves both:
-`npm run check:site-live` passed on 2026-12-22. The site treats a published
+`npm run check:site-live` passed on 2026-12-23. The site treats a published
 schema version as immutable: a contract change after the site has archived a
 version takes a new version, even when no release has written the old one.
 
@@ -250,8 +252,10 @@ Open, in rough priority order:
    Mode section (#108, #116), the motion rows (#106) and the Figma slots
    rows (Create 12 and 13, Library 28) are unrun too, and 7.0.0 is the
    first build that carries them. So are the rows for work merged since:
-   To do (#131), Doc placement (#136), Usage data (Settings 15, #137) and
-   packed Foundation docs (Generate Foundation docs 9 to 11, #144).
+   To do (#131), Doc placement (#136), Usage data (Settings 15, #137),
+   packed Foundation docs (Generate Foundation docs 9 to 11, #144), keeping a
+   person's work on a rebuild (Create 14 to 19, #154) and the single plan
+   check at launch (Settings 16, #157). 7.1.0 is the first build with those.
 2. **Component Frame Quality Round 1**, planned; the plan and design are in
    the private repository. #66 (97bfed1, 2026-09-18) landed four of its items
    with `EXTRACTOR_VERSION` `'3'`: `hash.ts` sorts by code unit, the radius

@@ -611,6 +611,21 @@ describe('planFoundationUnits', () => {
     expect(legacy.part).toEqual({ index: 3, total: 20 });
   });
 
+  it('numbers an old per-group document as the split that made it did, slashless names included', () => {
+    // That split gave every slashless name a document, so its footer counted
+    // them. Counting them as today's one root group changes the drawn "Part 2
+    // of 24" and its hash, and every such document falsely asks for an update.
+    const dump = dumpOneOfEach();
+    dump.collections[0].variables = Array.from({ length: 200 }, (_, i) => ({
+      id: `v${i}`, name: i % 10 === 0 ? `flat${i}` : `g${i % 4}/n${i}`, resolvedType: 'FLOAT' as const, description: '',
+      codeSyntax: {}, valuesByMode: { m1: i },
+    }));
+    const content = unitContent(buildFoundation(dump), {
+      target: 'collection', collectionId: 'c1', collectionName: 'Primitives', group: 'g1', modeIds: ['m1'],
+    });
+    expect(content!.part).toEqual({ index: 1, total: 24 });
+  });
+
   it('drops the part note when the live packing no longer matches the stored groups', () => {
     const groups = Array.from({ length: 20 }, (_, i) => `g${i}`);
     const dump = bigDump(200, groups);

@@ -815,10 +815,15 @@ export function foundationUnitTitle(
   return titleOf(base, content.groups !== undefined ? packLabel(content.groups) : content.group);
 }
 
-/** Distinct top-level groups in first-appearance order. */
-function groupsInOrder(names: string[]): string[] {
+/**
+ * The groups the one-per-group split made documents for, in first-appearance
+ * order: a name with no slash was a group of its own then, where `groupOf` now
+ * puts them all in the root group. Only for numbering those documents, whose
+ * footer and hash carry the count.
+ */
+function legacyGroupsInOrder(names: string[]): string[] {
   const seen = new Set<string>();
-  for (const name of names) seen.add(groupOf(name));
+  for (const name of names) seen.add(groupOf(name) || name);
   return [...seen];
 }
 
@@ -1086,7 +1091,7 @@ function partOfPack(packs: string[][], groups: readonly string[]): { index: numb
 /** The part note's numbers for a scope over a source with these row names. */
 function partFor(scope: FoundationScope, names: string[]): { index: number; total: number } | undefined {
   if (scope.groups !== undefined) return partOfPack(packGroups(names), scope.groups);
-  if (scope.group !== undefined) return partOf(groupsInOrder(names), scope.group);
+  if (scope.group !== undefined) return partOf(legacyGroupsInOrder(names), scope.group);
   return undefined;
 }
 
