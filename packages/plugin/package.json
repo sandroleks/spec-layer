@@ -9,7 +9,7 @@
     "fflate": "^0.8.4"
   },
   "devDependencies": {
-    "@figma/plugin-typings": "1.140.0",
+    "@figma/plugin-typings": "1.143.0",
     "js-sha256": "^1.1.0",
     "esbuild": "^0.28.1"
   }
